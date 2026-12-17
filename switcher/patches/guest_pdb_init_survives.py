@@ -28,6 +28,8 @@ import sys
 
 REL = os.path.join("com", "android", "server", "pdb", "PersistentDataBlockService.smali")
 CLS = "Lcom/android/server/pdb/PersistentDataBlockService;"
+LEGACY_REL = os.path.join("com", "android", "server", "PersistentDataBlockService.smali")
+LEGACY_CLS = "Lcom/android/server/PersistentDataBlockService;"
 CALL = re.compile(r"^(\s*)invoke-(?:virtual|direct) \{(p\d+|v\d+)\}, " + re.escape(CLS)
                   + r"->automaticallyDeactivateFrpIfPossible\(\)Z\n(?:\s*\.line \d+\n|\s*\n)*(\s*move-result \w+\n)?", re.M)
 MARK = "oneos_pdb_frp"
@@ -37,18 +39,60 @@ def fail(msg):
     sys.exit("guest_pdb_init_survives: " + msg)
 
 
+def legacy_format_is_guest_only(path, text):
+    """One UI 6.1: refuse the two verified FRP formatter calls into the host block."""
+    if "enforceChecksumValidity()Z" not in text or "formatIfOemUnlockEnabled()V" not in text:
+        fail("legacy service does not have the expected One UI 6.1 start checks")
+    sig = "formatPartitionLocked(Z)V"
+    targets = [m for m in re.finditer(r"^\.method ([^\n]*)\n(.*?)^\.end method\n", text, re.M | re.S)
+               if m.group(1).endswith(" " + sig)]
+    if len(targets) != 1:
+        fail("legacy formatPartitionLocked() found %d times" % len(targets))
+    target = targets[0]
+    call = re.compile(r"^\s*invoke-(?:virtual|direct) \{[^}]+\}, " + re.escape(CLS)
+                      + r"->formatPartitionLocked\(Z\)V$", re.M)
+    callers = []
+    for m in re.finditer(r"^\.method ([^\n]*)\n(.*?)^\.end method\n", text, re.M | re.S):
+        if call.search(m.group(2)):
+            callers.append(m.group(1))
+    expected = {"public final enforceChecksumValidity()Z", "public final formatIfOemUnlockEnabled()V"}
+    if len(call.findall(text)) != 2 or set(callers) != expected:
+        fail("legacy FRP formatter has unknown call sites; expected checksum and OEM-unlock paths")
+    if MARK in target.group(2):
+        fail("legacy FRP formatter already patched")
+    loc = re.search(r"^(\s*\.locals \d+\s*\n)", target.group(2), re.M)
+    if not loc:
+        fail("legacy formatPartitionLocked() has no verified .locals header")
+    body = target.group(2)
+    injected = (loc.group(1) + "\n"
+                "    # OneOS oneos_pdb_frp: never format One UI's shared FRP block from the guest.\n"
+                "    return-void\n")
+    body = body[:loc.start()] + injected + body[loc.end():]
+    patched = text[:target.start(2)] + body + text[target.end(2):]
+    open(path, "w", encoding="utf-8").write(patched)
+    print("guest_pdb_init_survives: One UI 6.1 formatPartitionLocked() refused; "
+          "checksum and OEM-unlock callers remain able to finish", file=sys.stderr)
+
+
 def main():
     if len(sys.argv) != 2:
         fail(__doc__)
+    global REL, CLS
     root = sys.argv[1]
-    hits = [d for d in sorted(os.listdir(root)) if d.startswith("smali") and os.path.isfile(os.path.join(root, d, REL))]
+    hits = [(d, rel, cls) for d in sorted(os.listdir(root) if os.path.isdir(root) else [])
+            if d.startswith("smali") for rel, cls in ((REL, CLS), (LEGACY_REL, LEGACY_CLS))
+            if os.path.isfile(os.path.join(root, d, rel))]
     if len(hits) != 1:
         fail("PersistentDataBlockService in %d dex dirs" % len(hits))
-    d = hits[0]
+    d, REL, CLS = hits[0]
     p = os.path.join(root, d, REL)
     t = open(p, encoding="utf-8").read()
     if MARK in t:
         fail("already patched")
+    if CLS == LEGACY_CLS:
+        legacy_format_is_guest_only(p, t)
+        print(d)
+        return
     def start_tasks(text):
         return [m for m in re.finditer(r"^\.method ([^\n]*)\n(.*?)^\.end method\n", text, re.M | re.S)
                 if "->automaticallyDeactivateFrpIfPossible()Z" in m.group(2) and "->signalInitDone()V" in m.group(2)]

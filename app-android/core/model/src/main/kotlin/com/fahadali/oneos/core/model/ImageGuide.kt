@@ -23,7 +23,11 @@ object ImageGuide {
             out.append("- File: `").append(image.gzName).append("` (")
                 .append(String.format(Locale.ROOT, "%.2f GB", image.gzBytes / 1e9)).append(")\n")
             out.append("- SHA-256: `").append(image.gzSha256).append("`\n")
-            out.append("- Download: ").append(image.mirrorUrl).append("\n")
+            if (image.localOnly) {
+                out.append("- File: supplied separately; transfer it to the phone and choose it in OneOS\n")
+            } else {
+                out.append("- Download: ").append(image.mirrorUrl).append("\n")
+            }
             if (phones.isEmpty()) {
                 out.append("- Phones: none in this build\n")
                 continue

@@ -191,7 +191,8 @@ class ProfilesTest {
         val s24u = Profiles.S_ULTRA_8650
         assertEquals(listOf("s-ultra-8650", "Galaxy S24 Ultra"), listOf(s24u.id, s24u.label))
         assertEquals(listOf("SM-S928", "e3q", "SM8650"), listOf(s24u.modelPrefix, s24u.codename, s24u.socModel))
-        assertEquals(listOf(xin, pixel9, ifxT, lineage, hyper, hyperHk, nothing, origin, px, ev, p18, oneui), s24u.choices) // 0.4.82: OriginOS 7, untested
+        assertEquals(listOf(xin, pixel9, ifxT, lineage, hyper, hyperHk, nothing, origin,
+            ImageChoice(Images.ID_ONEUI61_S928B, PackageSets.ID_ONEUI61_S24U, tested = false), px, ev, p18, oneui), s24u.choices) // S24U-only Android 14 image; One UI 9.5 stays last
         assertEquals(listOf(Profiles.ID_NOTE_OLDER_VENDOR), s24u.notes.map { it.id })
         assertTrue(s24u.notes.single().detail.contains("vendor API 34 (Android 14) and kernel 6.1"))
         // Galaxy S26+ (0.4.12): the S26's images and sets, untested, no notes (vendor API 202504).
@@ -353,7 +354,14 @@ class ProfilesTest {
         )
         assertEquals(listOf(Profiles.ID_F8U), offerOrigin.filter { it.choice(Images.ID_ORIGINOS7)!!.tested }.map { it.id })
         // 0.5.22: OriginOS 7 is last but One UI 9.5, which every phone with it also offers.
-        for (p in offerOrigin) assertEquals(p.id, listOf(Images.ID_ORIGINOS7, Images.ID_ONEUI95), p.choices.filter { it.imageId != Images.ID_PIXELOS_ONYX && it.imageId != Images.ID_EVOX_GARNET && it.imageId != Images.ID_PIXEL18_PANTHER }.takeLast(2).map { it.imageId })
+        for (p in offerOrigin) {
+            val expectedLast = if (p.id == Profiles.ID_S_ULTRA_8650) {
+                listOf(Images.ID_ONEUI61_S928B, Images.ID_ONEUI95)
+            } else {
+                listOf(Images.ID_ORIGINOS7, Images.ID_ONEUI95)
+            }
+            assertEquals(p.id, expectedLast, p.choices.filter { it.imageId != Images.ID_PIXELOS_ONYX && it.imageId != Images.ID_EVOX_GARNET && it.imageId != Images.ID_PIXEL18_PANTHER }.takeLast(2).map { it.imageId })
+        }
         assertEquals(
             listOf(
                 Profiles.F8U, Profiles.S_ULTRA_8850, Profiles.S_ULTRA_8750, Profiles.S_8750, Profiles.FOLD7, Profiles.S_PLUS_8750, Profiles.FOLD8,
@@ -762,7 +770,10 @@ class ProfilesTest {
         assertEquals(listOf(Profiles.ID_NOTE_EXYNOS, Profiles.ID_NOTE_OLDER_VENDOR), Profiles.S_9945.notes.map { it.id })
         // 0.4.83: the Exynos S24 and S24+ take the S24 Ultra's systems (Infinity-X untested on them), with their own notes;
         // the S24+ (Exynos) from the owner's SM-S926B probe. A Snapdragon S24+ (e2q) has sent no probe: no profile.
-        assertEquals(Profiles.S_ULTRA_8650.choices.map { it.copy(tested = false) }, Profiles.S_9945.choices.map { it.copy(tested = false) })
+        assertEquals(
+            Profiles.S_ULTRA_8650.choices.filterNot { it.imageId == Images.ID_ONEUI61_S928B }.map { it.copy(tested = false) },
+            Profiles.S_9945.choices.map { it.copy(tested = false) },
+        )
         assertEquals(Profiles.S_8650.choices.map { it.copy(tested = false) }, Profiles.S_9945.choices.map { it.copy(tested = false) })
         // 0.5.28: One UI 9.5 ran on an Exynos S24 (report of 2026-11-19).
         assertTrue(Profiles.S_9945.choice(Images.ID_ONEUI95)!!.tested)

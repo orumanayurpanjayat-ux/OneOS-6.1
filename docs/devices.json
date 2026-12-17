@@ -774,6 +774,12 @@
           "tested": false
         },
         {
+          "image": "oneui61-s928b",
+          "label": "One UI 6.1.1, Galaxy S24 Ultra S928B build",
+          "set": "oneui61-s24u",
+          "tested": false
+        },
+        {
           "image": "pixelos17-onyx",
           "label": "PixelOS 17, POCO F7 build",
           "set": "pixelos",

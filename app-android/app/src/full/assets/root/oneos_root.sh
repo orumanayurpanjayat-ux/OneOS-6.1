@@ -149,8 +149,12 @@ ONEOS_A17_ON_A16=0
 # Gradle build's copy says 1 here too, and a17_on_a16_set routes Evolution X on the S22s held on One UI 8 to its One UI 8
 # set (evox-a16), as Profiles.withAospOnA16 offers it. 0 in every other build: that pair is refused as before.
 ONEOS_AOSP_ON_A16=0
+# S24 Ultra One UI 6.1.1 on an Android 17 host; pairing remains exact-device and exact-image gated below.
+ONEOS_S24U_ONEUI61=1
 # 0.4.66: the images of SDK 36 (Android 16, for One UI 8 phones); every other image is IMAGE_SDK.
 IMAGES_SDK36="oxygenos16-cph2745"
+# Owner-supplied Galaxy S24 Ultra One UI 6.1.1 image (Android 14), accepted only on its Android 17 profile/set pair.
+IMAGES_SDK34="oneui61-s928b"
 # SHA-256 of the method lines of switcher/patches/host_installd.txt: the
 # installd codes the guard jars carry (InstalldExpected.SHA256).
 INSTALLD_SHA=791e52c441b62944f88244a2610b9433c869c9c3916a49f43d14552de82280f2
@@ -193,6 +197,7 @@ SET_NOTHING="NothingGenerateRingtoneService_patched.apk NothingLauncher3_patched
 SET_NOTHINGA="NothingLauncher3_patched.apk OneOSBrightnessRange.apk OneOSBrightnessRange34.apk OneOSFoldCutout.apk OneOSGuest.apk OneOSNtAbout.apk OneOSNtAboutFlip.apk OneOSNtAboutFold8.apk OneOSNtAboutPhone.apk OneOSNtAboutS26U.apk OneOSNtEssentialKey.apk OneOSPhoneInjection.apk OneOSTabletQs.apk SystemUI_patched.apk adservices_payload.img appsearch_payload.img art_payload.img bt_payload.img cellbroadcast_payload.img configinfrastructure_payload.img crashrecovery_payload.img extservices_payload.img framework_patched.jar gmssystem_payload.img guards.txt healthfitness_payload.img i18n_payload.img ims-ext-common_patched.jar libbootanimation_preapex_patched.so libcamera_client_patched.so mediaprovider_payload.img nfcservices_payload.img nothing_product_media.tar nt-telephony-common_patched.jar ondevicepersonalization_payload.img oneos-apex-requires.txt oneos-telephony.jar oneos-telephony.sha256 permission_payload.img rkpd_payload.img runtime_payload.img samcam_a.tar sdkext_payload.img service.incremental_patched.so services_patched.jar surfaceflinger_patched telephony-common_patched.jar vold_patched wifi_payload.img"
 # One UI 9.5 (0.5.22): the Galaxy S26 Ultra build's guarded jars and camera libraries, signal poll, payloads and software floating features (set r1); no vold, no tethering.
 SET_ONEUI="OneOSFoldCutout.apk OneOSGuest.apk OneOSPhoneInjection.apk OneOSPixelStatusBar.apk adservices_payload.img appsearch_payload.img art_payload.img bt_payload.img cellbroadcast_payload.img configinfrastructure_payload.img crashrecovery_payload.img extservices_payload.img framework_patched.jar gmssystem_payload.img guards.txt healthfitness_payload.img i18n_payload.img libcamera_client_patched.so libcameracompatbilityinfo_patched.so mediaprovider_payload.img nfcservices_payload.img npumanager_payload.img ondevicepersonalization_payload.img oneos-apex-requires.txt oneos-telephony.jar oneos-telephony.sha256 oneui_floating_add.txt permission_payload.img rkpd_payload.img runtime_payload.img sdkext_payload.img services_patched.jar vold_patched service.incremental_patched.so telephony-common_patched.jar telephonycore_payload.img webapp_payload.img wifi_payload.img samcam_a_oneui.tar samsung.shell_payload.img"
+SET_ONEUI61="services_patched.jar guards.txt oneos-apex-requires.txt art_payload.img i18n_payload.img runtime_payload.img sdkext_payload.img extservices_payload.img permission_payload.img cellbroadcast_payload.img appsearch_payload.img mediaprovider_payload.img adservices_payload.img rkpd_payload.img healthfitness_payload.img ondevicepersonalization_payload.img configinfrastructure_payload.img conscrypt_payload.img"
 # One UI 9.5 on the Z Fold8 (0.5.35, pull request #328): the same plus Josh's Fold8 files.
 SET_FOLDONEUI="Fold8OneUI95Framework.apk F8UOneUI95Framework.apk Fold8OneUI95Home.apk Fold8OneUI95Services.jar Fold8OneUI95Settings.apk Fold8OneUI95SystemUI.apk OneOSFoldCutout.apk OneOSGuest.apk OneOSPhoneInjection.apk OneOSPixelStatusBar.apk adservices_payload.img appsearch_payload.img art_payload.img bt_payload.img cellbroadcast_payload.img configinfrastructure_payload.img crashrecovery_payload.img extservices_payload.img framework_patched.jar gmssystem_payload.img guards.txt healthfitness_payload.img i18n_payload.img libcamera_client_patched.so libcameracompatbilityinfo_patched.so mediaprovider_payload.img nfcservices_payload.img npumanager_payload.img ondevicepersonalization_payload.img oneos-apex-requires.txt oneos-telephony.jar oneos-telephony.sha256 oneui_floating_add.txt permission_payload.img rkpd_payload.img runtime_payload.img sdkext_payload.img services_patched.jar vold_patched service.incremental_patched.so telephony-common_patched.jar telephonycore_payload.img webapp_payload.img wifi_payload.img samcam_a_oneui.tar samsung.shell_payload.img FoldOneUI95SystemUIChips.apk"
 # Tester builds: One UI 9.5 on One UI 8 (oneui95-a16): the oneui95 set and the image's own modules One UI 8 cannot lend.
@@ -639,6 +644,7 @@ profile_set() {
         "s-ultra-8650 infinityx41-findx9u") echo infinityx ;;
         "s-ultra-8650 lineage24-infiniti") echo lineage ;;
         "s-ultra-8650 oneui95-s948b") echo oneui95 ;;
+        "s-ultra-8650 oneui61-s928b") echo oneui61-s24u ;;
         "s-ultra-8650 hyperos-lhasa") echo hyper-f8u ;;
         "s-ultra-8650 hyperos-hongkong") echo hyper-hk ;;
         "s-8550 infinityx41-findx9u") echo infinityx ;;
@@ -1059,6 +1065,7 @@ image_raw() {
         hyperos-hongkong) echo "10482176000 29083fa42c8144637066015d9648f9c927ddf761eefdf78989024e88f13e1721" ;;
         nothingos5-metroid) echo "6067867648 484f0e3a3dd2929f37b3201a57ceaf56aeca98b049a6a1f58558a2139f8a0b7b" ;;
         oneui95-s948b) echo "14280736768 b3056a4613afe4584bb1f9ee40561a98f70e0898ceeafec2b4d156c0a59f6523" ;;
+        oneui61-s928b) echo "8594145280 3842120e70c94e3334657120f56061cfcd9d0e11cbf17ce32d5c5e29f1a0dc2c" ;;
         nothingos5-asteroids) echo "5972463616 d21ded7b8b36b9cd8896e8159e7c274ae160f08de0f270eb17c14c63e66f6de6" ;;
         pixel9proxl-komodo) echo "5837496320 2ef2dfe164dc6cac44c574696da474e71a01d9a769eda9c1a265d018c1d45a5c" ;;
         infinityx41-findx9u) echo "6677426176 899ce57a069959b6463263074f35e5aadadeb7bb46f0c0a756d2ba64168545e2" ;;
@@ -1094,6 +1101,7 @@ set_files() {
         # modules One UI 8 cannot lend, its connectivity_native and qti-telephony-utils with ims-ext-common's classes.
         nothing-a-a16) echo "$SET_NOTHINGA conscrypt_payload.img profiling_payload.img os.statsd_payload.img media_payload.img media.swcodec_payload.img resolv_payload.img ipsec_payload.img uwb_payload.img devicelock_payload.img scheduling_payload.img neuralnetworks_payload.img tzdata_payload.img uprobestats_payload.img npumanager_payload.img telephonycore_payload.img webapp_payload.img tethering_connectivity_native_a17.so qti-telephony-utils_patched.jar framework_patched_oneui8.jar framework_patched_oneui85.jar NothingSettings_patched.apk NothingSettings_patched.apk.src_sha256" ;;
         oneui95) echo "$SET_ONEUI framework_patched_oneui95.jar" ;;
+        oneui61-s24u) echo "$SET_ONEUI61" ;;
         oneui95-f8) echo "$SET_FOLDONEUI" ;;
         oneui95-a16) echo "$SET_ONEUIEIGHT" ;;
         # ColorOS 17 on One UI 8 (0.5.51, the S22s): the X9U IN files without the One UI 9.5 camera, the image's
@@ -1135,6 +1143,7 @@ set_image() {
         nothing-a) echo nothingos5-asteroids ;;
         nothing-a-a16) echo nothingos5-asteroids ;;
         oneui95) echo oneui95-s948b ;;
+        oneui61-s24u) echo oneui61-s928b ;;
         oneui95-f8) echo oneui95-s948b ;;
         oneui95-a16) echo oneui95-s948b ;;
         x9u-in-1105-a16) echo coloros17-findx9u-in-1105 ;;
@@ -1175,7 +1184,7 @@ image_family() {
         nothingos5-metroid|nothingos5-asteroids) echo nothing ;;
         oxygenos16-cph2745|oxygenos17-opd2514) echo oxygenos ;;
         originos7-pd2609ma) echo originos ;;
-        oneui95-s948b) echo oneui ;;
+        oneui95-s948b|oneui61-s928b) echo oneui ;;
         *) return 1 ;;
     esac
 }
@@ -1456,7 +1465,9 @@ check_env() { # <file> <form> <profile> <image>
 # source jar's SHA-256, a valid trailer, and methods equal to the staged
 # host_installd.txt, whose method lines hash to INSTALLD_SHA.
 image_sdk() { # <image id>
-    if in_list "$1" "$IMAGES_SDK36"; then echo 36; else echo "$IMAGE_SDK"; fi
+    if in_list "$1" "$IMAGES_SDK34"; then echo 34
+    elif in_list "$1" "$IMAGES_SDK36"; then echo 36
+    else echo "$IMAGE_SDK"; fi
 }
 # a17_on_a16 <image id>: the tester build's one pair, One UI 9.5 (SDK 37) on this phone's One UI 8 (SDK 36).
 a17_on_a16() {
@@ -1483,6 +1494,13 @@ a17_on_a16() {
         hyperos-hongkong) in_list "${M_PROFILE:-${P_PROFILE:-}}" "$HYPEROS_A16_PROFILES" ;;
         *) return 1 ;;
     esac
+}
+# The owner-supplied Android 14 image may be tried only on the exact S24 Ultra Android 17 host and its dedicated set.
+s24u_oneui61() {
+    [ "$1" = oneui61-s928b ] &&
+    [ "$(getprop ro.build.version.sdk)" = 37 ] &&
+    [ "${M_PROFILE:-${P_PROFILE:-}}" = s-ultra-8650 ] &&
+    [ "${M_SET:-}" = oneui61-s24u ]
 }
 
 check_table() { # <file> <image id>
@@ -1908,8 +1926,8 @@ do_launch() {
     [ "$(getprop ro.product.device)" = "$2" ] || refuse "codename $(getprop ro.product.device), profile $M_PROFILE is $2"
     [ "$(getprop ro.soc.model)" = "$3" ] || refuse "chip $(getprop ro.soc.model), profile $M_PROFILE is $3"
     isdk=$(image_sdk "$M_IMAGE")
-    # The tester build's One UI 9.5 on One UI 8 is the only other Android version that starts (a17_on_a16).
-    [ "$(getprop ro.build.version.sdk)" = "$isdk" ] || a17_on_a16 "$M_IMAGE" ||
+    # The One UI 9.5/One UI 8 pair and the exact owner-supplied S24U One UI 6.1/Android 17 pair are explicit trials.
+    [ "$(getprop ro.build.version.sdk)" = "$isdk" ] || a17_on_a16 "$M_IMAGE" || s24u_oneui61 "$M_IMAGE" ||
         refuse "Android SDK $(getprop ro.build.version.sdk), the image is $isdk"
     idle_or_refuse launch
     if [ -f "$STAGE/persist_session.active" ]; then

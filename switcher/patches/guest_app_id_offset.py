@@ -260,6 +260,56 @@ SAMSUNG = re.compile("\n".join([
     rf"add-int/lit16 (?P=size), (?P=size), 0x2710",
     r"return (?P=size)",
 ]))
+# One UI 6.1.1 (S928BXXS4AYB8, Android 14) uses the pre-9.5
+# WatchedArrayList API directly. Its full-list fallback still rescans from
+# index 0, so match the whole method before moving that start to index 5000.
+SAMSUNG14 = re.compile("\n".join([
+    rf"iget-object (?P<l0>{R}), p0, {L}",
+    rf"invoke-virtual \{{(?P=l0)\}}, {W}->size\(\)I",
+    rf"move-result (?P<size>{R})",
+    rf"iget (?P<i>{R}), p0, {F}",
+    r"add-int/lit16 (?P=i), (?P=i), -0x2710",
+    r"(?P<loop>:\w+)",
+    r"if-ge (?P=i), (?P=size), (?P<full>:\w+)",
+    rf"iget-object (?P<l1>{R}), p0, {L}",
+    rf"invoke-virtual \{{(?P=l1), (?P=i)\}}, {W}->get\(I\)Ljava/lang/Object;",
+    rf"move-result-object (?P<o>{R})",
+    r"if-nez (?P=o), (?P<next>:\w+)",
+    rf"iget-object (?P<l2>{R}), p0, {L}",
+    rf"invoke-virtual \{{(?P=l2), (?P=i), p1\}}, {W}->set\(ILjava/lang/Object;\)Ljava/lang/Object;",
+    r"(?P<done>:\w+)",
+    rf"add-int/lit16 (?P=i), (?P=i), 0x2710",
+    r"return (?P=i)",
+    r"(?P=next)",
+    r"add-int/lit8 (?P=i), (?P=i), 0x1",
+    r"goto(?:/16|/32)? (?P=loop)",
+    r"(?P=full)(?:\nnop)?",
+    rf"const/16 (?P<k>{R}), 0x270f",
+    r"if-le (?P=size), (?P=k), (?P<append>:\w+)",
+    rf"(?P<rescan_start>const/4 (?P=i), 0x0)",
+    r"(?P<wloop>:\w+)",
+    r"if-ge (?P=i), (?P=size), (?P<wfull>:\w+)",
+    rf"iget-object (?P<l3>{R}), p0, {L}",
+    rf"invoke-virtual \{{(?P=l3), (?P=i)\}}, {W}->get\(I\)Ljava/lang/Object;",
+    rf"move-result-object (?P<o2>{R})",
+    r"if-nez (?P=o2), (?P<wnext>:\w+)",
+    rf"iget-object (?P<l4>{R}), p0, {L}",
+    rf"invoke-virtual \{{(?P=l4), (?P=i), p1\}}, {W}->set\(ILjava/lang/Object;\)Ljava/lang/Object;",
+    r"goto(?:/16|/32)? (?P=done)",
+    r"(?P=wnext)",
+    r"add-int/lit8 (?P=i), (?P=i), 0x1",
+    r"goto(?:/16|/32)? (?P=wloop)",
+    r"(?P=wfull)(?:\nnop)?",
+    rf"const/4 (?P<m>{R}), -0x1",
+    r"return (?P=m)",
+    r"(?P=append)",
+    rf"iget-object (?P<l5>{R}), p0, {L}",
+    rf"invoke-virtual \{{(?P=l5), p1\}}, {W}->add\(Ljava/lang/Object;\)Z",
+    rf"add-int/lit16 (?P<r2>{R}), (?P=size), 0x2710",
+    r"return (?P=r2)",
+]))
+
+
 DEBUG = (".line ", ".local ", ".end local ", ".restart local ", ".param ", ".end param", ".prologue")
 
 
@@ -322,16 +372,16 @@ def vivo(lines, i, end, code, rel):
           "rescan from index 5000", file=sys.stderr)
 
 
-def samsung(lines, i, end, code, rel):
-    """One UI 9.5's rescan from index 0 when full: it starts at index 5000 (app id 15000)."""
+def samsung(lines, i, end, code, rel, version="One UI 9.5"):
+    """Samsung's rescan from index 0 when full starts at index 5000 (app id 15000)."""
     hits = [k for k in range(i + 2, end) if lines[k].strip() == code["rescan_start"]]
     if len(hits) != 1:
         sys.exit(f"{rel}: One UI form: rescan start found {len(hits)} times; not patched")
     k = hits[0]
     ind = lines[k][:len(lines[k]) - len(lines[k].lstrip())]
-    lines[k:k + 1] = [ind + "# OneOS One UI 9.5: the rescan when full starts at index 5000 (app id 15000), not 0.",
+    lines[k:k + 1] = [ind + f"# OneOS {version}: the rescan when full starts at index 5000 (app id 15000), not 0.",
                       ind + f"const/16 {code['i']}, {hex(FIRST_INDEX)}"]
-    print(f"{rel}: One UI form: rescan from index 5000", file=sys.stderr)
+    print(f"{rel}: {version} form: rescan from index 5000", file=sys.stderr)
 
 
 def main(root):
@@ -362,6 +412,10 @@ def main(root):
     if not code:
         code = SAMSUNG.fullmatch("\n".join(instructions(lines[i + 2:end])))
         one_ui = bool(code)
+    one_ui14 = False
+    if not code:
+        code = SAMSUNG14.fullmatch("\n".join(instructions(lines[i + 2:end])))
+        one_ui14 = bool(code)
     if not code:
         code = VIVO.fullmatch("\n".join(instructions(lines[i + 2:end])))
         if not code:
@@ -372,6 +426,11 @@ def main(root):
         if int(m.group(1)) < 3:
             sys.exit(f"{rel}: acquireAndRegisterNewAppId: expected .locals >= 3 for the One UI form")
         samsung(lines, i, end, code, rel)
+        print(f"{rel}: loop index {code['i']} from mFirstAvailableAppId, size {code['size']}", file=sys.stderr)
+    elif one_ui14:
+        if int(m.group(1)) < 3:
+            sys.exit(f"{rel}: acquireAndRegisterNewAppId: expected .locals >= 3 for the One UI 6.1 form")
+        samsung(lines, i, end, code, rel, "One UI 6.1")
         print(f"{rel}: loop index {code['i']} from mFirstAvailableAppId, size {code['size']}", file=sys.stderr)
     else:
         print(f"{rel}: loop index {code['i']} from mFirstAvailableAppId, size {code['size']}, "

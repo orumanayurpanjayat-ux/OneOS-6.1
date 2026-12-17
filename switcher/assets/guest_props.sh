@@ -2551,6 +2551,33 @@ ro.miui.backdrop_sampling_enabled=true"
                 echo "!!! guest_props: could not set $key; the guest's camera stack may still call One UI 8's cameraserver"
         fi
     fi
+    # The exact S24 Ultra One UI 6.1.1 trial runs Android 14 framework code on an Android 17 host. Give the
+    # guest framework its own release/SDK identity for this session, then restore the host values on return.
+    # Its camera binder signature differs from the host table, so keep CameraServiceProxy and CameraManager
+    # disconnected from the host's cameraserver as well.
+    if [ -f "$STAGE/data/oneos_s24u_oneui61" ]; then
+        for key in ro.build.version.sdk ro.build.version.sdk_full ro.build.version.release \
+                   ro.build.version.release_or_codename ro.build.version.release_or_preview_display ro.build.version.codename; do
+            g=$(sed -n "s/^$key=//p" "$ROOTFS/system/build.prop" 2>/dev/null | tail -n 1)
+            h=$(getprop "$key")
+            case "$g" in ""|*[!A-Za-z0-9._-]*) continue ;; esac
+            [ -n "$h" ] && [ "$g" != "$h" ] || continue
+            echo "$key=$h" >> "$OVR" && "$RP" -n "$key" "$g" 2>/dev/null &&
+                echo "guest_props: $key=$g for the session (S24 Ultra One UI 6.1.1 Android 14 guest; host: $h)"
+        done
+        key=config.disable_cameraservice
+        h=$(getprop "$key")
+        if [ "$h" != true ]; then
+            if getprop | grep -qF "[$key]: ["; then
+                printf '%s=%s\n' "$key" "$h" >> "$OVR"
+            else
+                printf '%s\n' "$key" >> "$ADDED"
+            fi && "$RP" -n "$key" true 2>/dev/null
+        fi
+        [ "$(getprop "$key")" = true ] &&
+            echo "guest_props: $key=true for the S24 Ultra One UI 6.1.1 session (Android 14 camera ABI is not compatible with the Android 17 host)" ||
+            echo "!!! guest_props: could not set $key; the One UI 6.1.1 camera stack may call the host cameraserver"
+    fi
     # oneui8test13: One UI 9.5's SurfaceFlinger takes the panel's base density from ro.sf.init.lcd_density
     # alone ("ro.sf.init.lcd_density must be defined as a build property"), and without it falls back to 213:
     # the S22 on One UI 8 (test11 3d35a984, e7d51e44: "init=1080x2340 213dpi", sw811dp, a tablet layout with

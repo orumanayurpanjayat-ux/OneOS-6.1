@@ -727,6 +727,14 @@ Downloads: each system's own link below (the SourceForge mirror, resumable); all
   - Galaxy S22 (docomo) (SC-51C, SM8450)
   - Galaxy S22 Ultra (docomo) (SC-52C, SM8450)
 
+## One UI 6.1.1, Galaxy S24 Ultra S928B build
+
+- File: `OneOS_OneUI61_S24Ultra_S928BXXS4AYB8.img.gz` (5.35 GB)
+- SHA-256: `8deb3e1eb22cd9f4a6face3342d411e7aa23e51976ece7736812908fdf898fa9`
+- File: supplied separately; transfer it to the phone and choose it in OneOS
+- Phones:
+  - Galaxy S24 Ultra (SM-S928, SM8650), not tested yet
+
 ## PixelOS 17, POCO F7 build
 
 - File: `OneOS_PixelOS17_POCOF7.img.gz` (2.56 GB)

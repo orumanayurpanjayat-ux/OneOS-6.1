@@ -35,6 +35,8 @@ data class ImageRef(
     val blurb: String,
     /** The shared link "Download" opens in the browser (no in-app download yet); null = none. */
     val downloadUrl: String?,
+    /** The exact image is supplied by the device owner; it is intentionally not mirrored or uploaded. */
+    val localOnly: Boolean = false,
     /** Guest SDK; must equal the host's (a guest shares One UI's system services). */
     val sdk: Int,
     val buildId: String,
@@ -74,7 +76,7 @@ data class ImageRef(
      * images/): one file, resumable, from a mirror near the user. [downloadUrl] (the Drive
      * folder) stays the fallback.
      */
-    val mirrorUrl: String get() = "${Images.MIRROR_FILES_URL}$gzName/download"
+    val mirrorUrl: String? get() = if (localOnly) null else "${Images.MIRROR_FILES_URL}$gzName/download"
 
     /**
      * A launch may hide Google services (`ONEOS_GUEST_HIDE_GMS=1`, [SessionEnv],
@@ -140,6 +142,8 @@ object Images {
     const val ID_LINEAGE = "lineage24-infiniti"
     /** Starts with "oneui": switcher/assets/boot_status.sh names the boot splash from it. */
     const val ID_ONEUI95 = "oneui95-s948b"
+    /** Galaxy S24 Ultra's local One UI 6.1.1 image (S928BXXS4AYB8, Android 14). */
+    const val ID_ONEUI61_S928B = "oneui61-s928b"
     const val ID_PIXELOS_ONYX = "pixelos17-onyx"
     const val ID_EVOX_GARNET = "evox17-garnet"
     const val ID_ANDROID18_GSI = "android18-gsi"
@@ -671,6 +675,34 @@ object Images {
     )
 
     /**
+     * Owner-supplied S24 Ultra system image extracted from AP_S928BXXS4AYB8. It is Android 14 / One UI 6.1.1,
+     * ext4, and is intentionally local-only: the image and its overlays are not mirrored or uploaded. The S24 Ultra
+     * profile is the only profile that offers it. Cross-SDK use on an Android 17 host is explicitly experimental.
+     */
+    val ONEUI61_S928B = ImageRef(
+        id = ID_ONEUI61_S928B,
+        label = "One UI 6.1.1, Galaxy S24 Ultra S928B build",
+        shortName = "Galaxy S24 Ultra",
+        name = "One UI 6.1",
+        variant = "Galaxy S24 Ultra · S928BXXS4AYB8",
+        blurb = "Samsung One UI 6.1.1 (Android 14) from the Galaxy S24 Ultra. Supplied separately; not hosted by OneOS.",
+        downloadUrl = null,
+        localOnly = true,
+        sdk = 34,
+        buildId = "S928BXXS4AYB8",
+        gzName = "OneOS_OneUI61_S24Ultra_S928BXXS4AYB8.img.gz",
+        gzBytes = 5_348_815_296L,
+        gzSha256 = "8deb3e1eb22cd9f4a6face3342d411e7aa23e51976ece7736812908fdf898fa9",
+        rawBytes = 8_594_145_280L,
+        rawSha256 = "3842120e70c94e3334657120f56061cfcd9d0e11cbf17ce32d5c5e29f1a0dc2c",
+        testedOn = null,
+        cpuRequired = emptyList(),
+        cpuUsedByApps = emptyList(),
+        googleServices = false,
+        family = SystemFamily.ONEUI,
+    )
+
+    /**
      * 0.5.10: a stage whose guest data an image (key) made may keep it when its phone is set up with the
      * newer build of the same system (value), as an over-the-air update would: the first Find X9 Ultra IN
      * build is retired for the 1105 build (owner), and nothing else moves. Never the other way.
@@ -805,7 +837,7 @@ object Images {
         family = SystemFamily.PIXEL,
     )
 
-    val ALL: List<ImageRef> = listOf(FIND_N6, FIND_X9U_IN_1105, PIXEL_YOGI, PIXEL_KODIAK, PIXEL_KOMODO, INFINITYX, HYPEROS_LHASA, HYPEROS_HONGKONG, NOTHING_METROID, NOTHING_ASTEROIDS, OXYGEN16, OXYGEN17_PAD, ORIGINOS7, LINEAGE24, ONEUI95, PIXELOS_ONYX, EVOX_GARNET, ANDROID18_GSI, PIXEL18_PANTHER)
+    val ALL: List<ImageRef> = listOf(FIND_N6, FIND_X9U_IN_1105, PIXEL_YOGI, PIXEL_KODIAK, PIXEL_KOMODO, INFINITYX, HYPEROS_LHASA, HYPEROS_HONGKONG, NOTHING_METROID, NOTHING_ASTEROIDS, OXYGEN16, OXYGEN17_PAD, ORIGINOS7, LINEAGE24, ONEUI95, ONEUI61_S928B, PIXELOS_ONYX, EVOX_GARNET, ANDROID18_GSI, PIXEL18_PANTHER)
 
     fun byId(id: String, images: List<ImageRef> = ALL): ImageRef? = images.firstOrNull { it.id == id }
 

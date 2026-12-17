@@ -312,9 +312,9 @@ class StageAuditTest {
         assertEquals("com.wewaffles.onelineage", shVar("OLD_SWITCHER"))
         assertEquals(RootScript.SCRIPTS, shVar("SCRIPTS").split(' '))
         assertEquals(SessionEnv.ALLOWED.keys.toList(), shVar("ENV_KEYS").split(' '))
-        // 0.4.66: SDK per image: IMAGE_SDK (37) for all but IMAGES_SDK36, and each SDK's installd tables.
+        // SDK per image: IMAGE_SDK (37) for most images, with explicit SDK 36 and 34 image lists.
         assertEquals("37", shVar("IMAGE_SDK"))
-        assertTrue(Images.ALL.all { it.sdk == 36 || it.sdk == 37 })
+        assertTrue(Images.ALL.all { it.sdk == 34 || it.sdk == 36 || it.sdk == 37 })
         assertEquals(Images.ALL.filter { it.sdk == 36 }.map { it.id }, shVar("IMAGES_SDK36").split(' ').filter { it.isNotEmpty() })
         assertEquals(InstalldExpected.carried(36), shVar("INSTALLD_SHA_36"))
         assertEquals(InstalldExpected.accepted(36), shVar("INSTALLD_OK_36").split(' ').toSet())

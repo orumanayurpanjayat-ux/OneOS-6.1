@@ -21,7 +21,8 @@ import sys
 CALLS = re.compile(
     r"^\s*invoke-interface \{[^}]*\}, Landroid/os/IVold;->"
     r"(createUserStorageKeys|destroyUserStorageKeys|setCeStorageProtection|"
-    r"unlockCeStorage|lockCeStorage)\([^)]*\)V\s*$"
+    r"unlockCeStorage|lockCeStorage|createUserKey|destroyUserKey|"
+    r"setUserKeyProtection|unlockUserKey|lockUserKey)\([^)]*\)V\s*$"
 )
 # One UI 9.5 (S948BXXU6ZZKN): Samsung's "keep storage" key calls, the same kind as
 # setCeStorageProtection / unlockCeStorage / lockCeStorage (LockSettingsService,
@@ -77,7 +78,12 @@ def main(root):
     ONEUI95 = {"createUserStorageKeys": 1, "destroyUserStorageKeys": 1,
                "setCeStorageProtection": 2, "unlockCeStorage": 1, "lockCeStorage": 1,
                "lockKeepKeyStorage": 2, "setKeepKeyStorageProtection": 1, "unlockKeepKeyStorage": 1}
-    if removed != 5 and names != ONEUI95:
+    # Galaxy S24 Ultra One UI 6.1.1 (Android 14, S928BXXS4AYB8) still uses
+    # the pre-Android-15 IVold user-key API. These five calls have the same
+    # host-data risk as the newer create/destroy/unlock/lock storage-key set.
+    ONEUI61 = {"createUserKey": 1, "destroyUserKey": 1,
+               "setUserKeyProtection": 1, "unlockUserKey": 1, "lockUserKey": 1}
+    if removed != 5 and names != ONEUI95 and names != ONEUI61:
         sys.exit(f"expected 5 IVold key calls, found {removed}")
     for d in sorted(changed_dirs):
         print(d)

@@ -76,7 +76,8 @@ QUOTA = (".method public isQuotaSupported(Ljava/lang/String;Ljava/lang/String;)Z
          ".method public final isQuotaSupported(Ljava/lang/String;Ljava/lang/String;)Z")
 # "public final": One UI 9.5 (S948BXXU6ZZKN)
 CE_UNLOCKED = (".method public isCeStorageUnlocked(I)Z",
-               ".method public final isCeStorageUnlocked(I)Z")
+               ".method public final isCeStorageUnlocked(I)Z",
+               ".method public isUserKeyUnlocked(I)Z")
 # (IILjava/lang/String;)V: One UI 9.5 (S948BXXU6ZZKN) reordered the parameters.
 DESTROY_LI = re.compile(
     r"^\.method (?:public |final )*destroyUserDataLI\((?:Ljava/lang/String;II|IILjava/lang/String;)\)V$")
@@ -171,7 +172,8 @@ def guard_ce_unlocked(lines):
         j += 1
     lines[j:j] = ["", "    # OneOS: the staged user data has no encryption to unlock.",
                   "    const/4 v0, 0x1", "", "    return v0", ""]
-    print("StorageManagerService.isCeStorageUnlocked: always true", file=sys.stderr)
+    method = lines[idx[0]].split("(", 1)[0].split()[-1]
+    print(f"StorageManagerService.{method}: always true for staged guest data", file=sys.stderr)
 
 
 def guard_no_quota(lines):

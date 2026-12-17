@@ -547,6 +547,22 @@ fi
 A17_ON_A16=0
 A16_CAMERA=0
 rm -f "$STAGE/a16_camera_on"
+# The owner-supplied S24 Ultra One UI 6.1.1 image is Android 14 (SDK 34) on
+# the Android 17 (SDK 37) host. Keep this trial on the exact device/profile
+# and firmware pair; its camera binder signature differs from the host, so
+# guest_props.sh reports SDK 34 and disables the guest camera service.
+S24U_ONEUI61=0
+rm -f "$STAGE/data/oneos_s24u_oneui61"
+if [ "$(getprop ro.build.version.sdk)" = 37 ] &&
+   [ "$(getprop ro.product.model)" = SM-S928B ] &&
+   [ "${ONEOS_PROFILE:-}" = s-ultra-8650 ] &&
+   grep -qx 'ro.build.version.sdk=34' "$ROOTFS/system/build.prop" 2>/dev/null &&
+   grep -qx 'ro.build.version.oneui=60101' "$ROOTFS/system/build.prop" 2>/dev/null &&
+   grep -qx 'ro.build.PDA=S928BXXS4AYB8' "$ROOTFS/system/build.prop" 2>/dev/null; then
+    S24U_ONEUI61=1
+    mkdir -p "$STAGE/data" && : > "$STAGE/data/oneos_s24u_oneui61"
+    echo "S24 Ultra One UI 6.1.1: exact Android 14 guest on Android 17 host; camera off for the mismatched ICameraService API"
+fi
 # 0.5.51 (owner: ColorOS 17 for the S22s too): also another Android 17 image whose set brings the image's own
 # Android 17 modules for a One UI 8 phone (x9u-in-1105-a16: uprobestats_payload.img and the rest, the
 # connectivity library, One UI 8's camera codes). Other Android 17 images on Android 16 phones (OxygenOS 17 Pad

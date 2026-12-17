@@ -36,6 +36,7 @@ object Experimental {
     @Volatile
     var aospOnA16: Boolean = false
 
+
     /** The AOSP-family images an S22 on One UI 8 may run in a [aospOnA16] build, each only with its One UI 8 set. */
     val AOSP_A16_SETS: Map<String, String> = mapOf(
         Images.ID_EVOX_GARNET to PackageSets.ID_EVOX_A16,
@@ -61,6 +62,14 @@ object Experimental {
 
     /** The image's SDK it accepts there. */
     const val A17_IMAGE_SDK = 37
+
+    /**
+     * The one owner-requested cross-SDK trial: this exact S928B One UI 6.1.1 image on the Snapdragon S24 Ultra's
+     * Android 17 host, with the dedicated S24U package set. It does not widen eligibility for any other phone/image.
+     */
+    fun s24uOneUi61Pair(hostSdk: Int, profile: PhoneProfile?, image: ImageRef?, setId: String?): Boolean =
+        hostSdk == 37 && profile?.id == Profiles.ID_S_ULTRA_8650 && image?.id == Images.ID_ONEUI61_S928B &&
+            image.sdk == 34 && setId == PackageSets.ID_ONEUI61_S24U && profile.choice(image.id)?.packageSetId == setId
 
     /**
      * One UI 9.5 on a One UI 8 phone, in a build with [on]; and 0.5.51 (owner: ColorOS for the S22s) ColorOS 17 Find X9

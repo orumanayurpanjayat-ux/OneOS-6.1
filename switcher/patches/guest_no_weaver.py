@@ -36,6 +36,16 @@ HEADER16 = re.compile(r"^\.method (?:private |public |final |declared-synchroniz
 # One UI 9.5 (S948BXXU6ZZKN): getWeaverService() returns the WeaverConnection wrapper (public final, one
 # mWeaverInitializationLock monitor); its initialize() is the only thing that opens the AIDL or HIDL HAL.
 HEADER_CONN = re.compile(r"^\.method (?:private |public |final |declared-synchronized )*getWeaverService\(\)Lcom/android/server/security/weaver/WeaverConnection;$")
+# Samsung's Android 14 services.jar performs both the AIDL/HIDL lookup in
+# getWeaverService(), then caches the returned AIDL instance from
+# isWeaverAvailable(). Keep this exact shape isolated from the later AOSP
+# getWeaverServiceLocked() and Android 16 variants above.
+HEADER_ONEUI14_SERVICE = re.compile(
+    r"^\.method (?:private |public |final |declared-synchronized )*"
+    r"getWeaverService\(\)Landroid/hardware/weaver/IWeaver;$")
+HEADER_ONEUI14_AVAILABLE = re.compile(
+    r"^\.method (?:private |public |final |declared-synchronized )*"
+    r"isWeaverAvailable\(\)Z$")
 HEADER_SUPPORT = re.compile(r"^\.method (?:private |public |final )*isSupportWeaver\(\)Z$")
 
 
@@ -59,6 +69,52 @@ def android16_lookup(path, lines):
             if s != own[0] and "-$$Nest$fputmWeaver(" not in lines[s]:
                 sys.exit(f"{path}: mWeaver written outside getWeaverService() (line {k + 1})")
     return heads
+
+
+def oneui14_lookup(path, lines):
+    """Samsung Android 14: guard both the HAL lookup and the method that caches it."""
+    services = [k for k, l in enumerate(lines) if HEADER_ONEUI14_SERVICE.match(l)]
+    available = [k for k, l in enumerate(lines) if HEADER_ONEUI14_AVAILABLE.match(l)]
+    if not services and not available:
+        return []
+    if len(services) != 1 or len(available) != 1:
+        sys.exit(f"{path}: One UI 6.1 weaver entrypoints found {len(services)} lookups and "
+                 f"{len(available)} availability methods; expected one each")
+    service_span = span_of(lines, services[0])
+    available_span = span_of(lines, available[0])
+    # The availability method is the only lookup caller and the only ordinary
+    # writer of the cached AIDL/config fields in this Samsung framework. The
+    # synthetic setter is retained for its death recipient, which cannot fire
+    # because the guarded lookup never registers a recipient.
+    for k, line in enumerate(lines):
+        if "SyntheticPasswordManager;->getWeaverService()" in line and line.lstrip().startswith("invoke"):
+            if span_of(lines, k) != available_span:
+                sys.exit(f"{path}: getWeaverService() called outside isWeaverAvailable() (line {k + 1})")
+        if re.search(r"iput-object \S+, \S+, Lcom/android/server/locksettings/SyntheticPasswordManager;->mWeaver(?:Config)?:", line):
+            start, _ = span_of(lines, k)
+            if start not in (available_span[0],) and "-$$Nest$fputmWeaver(" not in lines[start]:
+                sys.exit(f"{path}: weaver state written outside isWeaverAvailable() (line {k + 1})")
+    for k, line in enumerate(lines):
+        if "getWeaverHidlService()" in line and line.lstrip().startswith("invoke") and span_of(lines, k) != service_span:
+            sys.exit(f"{path}: HIDL lookup called outside getWeaverService() (line {k + 1})")
+    return [services[0], available[0]]
+
+
+def insert_disabled_entry(lines, i, kind):
+    """Make a verified weaver entrypoint return null/false before it can reach a host HAL."""
+    m = re.match(r"\s*\.locals (\d+)$", lines[i + 1])
+    if not m or int(m.group(1)) < 1:
+        sys.exit(f"{lines[i]}: unexpected One UI 6.1 entrypoint header")
+    j = i + 2
+    while lines[j].strip() == "" or lines[j].lstrip().startswith((".param", ".end param")):
+        j += 1
+    result = "return-object v0" if kind == "object" else "return v0"
+    lines[j:j] = [
+        "    # OneOS: never expose One UI's hardware weaver to the guest.",
+        "    const/4 v0, 0x0",
+        f"    {result}",
+        "",
+    ]
 
 
 def connection_lookup(path, lines, root):
@@ -147,13 +203,30 @@ def main(root):
             continue
         heads = [k for k, l in enumerate(lines) if HEADER.match(l)]
         is_conn = False
+        oneui14 = False
         if not heads:
             heads = connection_lookup(path, lines, root)
             is_conn = bool(heads)
         if not heads:
+            heads = oneui14_lookup(path, lines)
+            oneui14 = bool(heads)
+        if not heads:
             heads = android16_lookup(path, lines)
         if len(heads) != 1:
-            sys.exit(f"{path}: getWeaverServiceLocked() found {len(heads)} times, expected once")
+            if not oneui14:
+                sys.exit(f"{path}: getWeaverServiceLocked() found {len(heads)} times, expected once")
+        if oneui14:
+            service_i, available_i = heads
+            # Insert from the lower method first so the later header index
+            # remains stable while the smali line list grows.
+            for method_i, kind in sorted(((service_i, "object"), (available_i, "boolean")),
+                                          reverse=True):
+                insert_disabled_entry(lines, method_i, kind)
+            open(path, "w").write("\n".join(lines))
+            changed.add(os.path.relpath(path, root).split(os.sep)[0])
+            print(f"{os.path.relpath(path, root)}: One UI 6.1 getWeaverService() returns null and "
+                  "isWeaverAvailable() returns false", file=sys.stderr)
+            continue
         i = heads[0]
         m = re.match(r"\s*\.locals (\d+)$", lines[i + 1])
         if not m or int(m.group(1)) < 2:

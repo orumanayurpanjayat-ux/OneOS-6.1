@@ -83,6 +83,7 @@ import sys
 
 BASE = "Lcom/android/server/pm/ApexManager;"
 IMPL = "Lcom/android/server/pm/ApexManager$ApexManagerImpl;"
+FLATTENED = "Lcom/android/server/pm/ApexManager$ApexManagerFlattenedApex;"
 APEXD = "Landroid/apex/IApexService;"
 PME = "Lcom/android/server/pm/PackageManagerException;"
 PME_INIT = f"{PME}-><init>(ILjava/lang/String;)V"
@@ -112,8 +113,13 @@ THROW = {
     "submitStagedSession(Landroid/apex/ApexSessionParams;)Landroid/apex/ApexInfoList;": "-0x16",
     "installPackage(Ljava/io/File;Z)Landroid/apex/ApexInfo;": "-0x6e",
 }
+ONEUI14_THROW = {
+    "submitStagedSession(Landroid/apex/ApexSessionParams;)Landroid/apex/ApexInfoList;": "-0x16",
+    "installPackage(Ljava/io/File;)Landroid/apex/ApexInfo;": "-0x6e",
+}
 UNSUPPORTED = "isApexSupported()Z"
 TARGETS = (UNSUPPORTED,) + RETURN_VOID + RETURN_FALSE + tuple(THROW)
+ONEUI14_TARGETS = (UNSUPPORTED,) + RETURN_VOID + RETURN_FALSE + tuple(ONEUI14_THROW)
 # One UI 9.5 (S948BXXU6ZZKN): what R8 left of ApexManager.
 SAMSUNG_TARGETS = ("abortStagedSession(I)Z", "markStagedSessionSuccessful(I)V", "revertActiveSessions()Z",
                    "submitStagedSession(Landroid/apex/ApexSessionParams;)Landroid/apex/ApexInfoList;")
@@ -157,6 +163,56 @@ def methods(lines, path):
     return found
 
 
+def verify_flattened_apex(path):
+    """Accept Android 14's local flattened-apex manager only if every mutator fails closed."""
+    lines = open(path).read().splitlines()
+    if f".super {BASE}" not in lines or APEXD + "->" in "\n".join(lines):
+        sys.exit(f"{os.path.basename(path)}: flattened APEX manager is not a local-only implementation")
+    found = methods(lines, path)
+    behaviors = {
+        "abortStagedSession(I)Z": "throw",
+        "destroyCeSnapshots(II)Z": "true",
+        "destroyCeSnapshotsNotSpecified(I[I)Z": "true",
+        "destroyDeSnapshots(I)Z": "throw",
+        "installPackage(Ljava/io/File;)Landroid/apex/ApexInfo;": "throw",
+        "isApexSupported()Z": "false",
+        "markBootCompleted()V": "void",
+        "markStagedSessionReady(I)V": "throw",
+        "markStagedSessionSuccessful(I)V": "throw",
+        "reserveSpaceForCompressedApex(Landroid/apex/CompressedApexInfoList;)V": "throw",
+        "restoreCeData(IILjava/lang/String;)Z": "throw",
+        "revertActiveSessions()Z": "throw",
+        "snapshotCeData(IILjava/lang/String;)Z": "throw",
+        "submitStagedSession(Landroid/apex/ApexSessionParams;)Landroid/apex/ApexInfoList;": "throw-pm",
+        "uninstallApex(Ljava/lang/String;)Z": "throw",
+    }
+    for sig, behavior in behaviors.items():
+        hits = found.get(sig, [])
+        if len(hits) != 1:
+            sys.exit(f"{os.path.basename(path)}: {sig} found {len(hits)} times; expected once")
+        start, end, _ = hits[0]
+        body = [line.strip() for line in lines[start + 1:end]
+                if line.strip() and not line.strip().startswith((".locals", ".line", ".param", ".end param", "#"))]
+        first = body[0] if body else ""
+        if behavior == "throw":
+            reg = first.split()[1].rstrip(",") if first.startswith("new-instance ") else ""
+            if not reg or body[-1] != f"throw {reg}" or "UnsupportedOperationException" not in "\n".join(body):
+                sys.exit(f"{os.path.basename(path)}: {sig} does not reject before performing work")
+        elif behavior == "throw-pm":
+            reg = first.split()[1].rstrip(",") if first.startswith("new-instance ") else ""
+            if not reg or PME not in first or body[-1] != f"throw {reg}":
+                sys.exit(f"{os.path.basename(path)}: {sig} does not reject the session before work")
+        elif behavior == "false":
+            if body[:2] not in (["const/4 p0, 0x0", "return p0"], ["const/4 v0, 0x0", "return v0"]):
+                sys.exit(f"{os.path.basename(path)}: {sig} does not report APEX unsupported")
+        elif behavior == "true":
+            if body[:2] not in (["const/4 p0, 0x1", "return p0"], ["const/4 v0, 0x1", "return v0"]):
+                sys.exit(f"{os.path.basename(path)}: {sig} is not a no-op success")
+        elif behavior == "void" and body != ["return-void"]:
+            sys.exit(f"{os.path.basename(path)}: {sig} is not a no-op")
+    print(f"{os.path.basename(path)}: flattened APEX mode is local-only; update operations reject", file=sys.stderr)
+
+
 def param_registers(sig):
     """Registers the parameters take, `this` included."""
     params = sig[sig.index("(") + 1:sig.index(")")]
@@ -195,13 +251,13 @@ def entry(lines, head, end, path, sig):
     return loc, int(m.group(1)), j
 
 
-def early_return(sig):
+def early_return(sig, throw_codes=THROW):
     """(registers needed, smali lines using v0..vN) for a target method."""
     name = sig[:sig.index("(")]
     log = [
         '    const-string v0, "ApexManager"',
         "",
-        f'    const-string v1, "OneOS: {name}() {"refused" if sig in THROW else "skipped"}: {WHY}"',
+        f'    const-string v1, "OneOS: {name}() {"refused" if sig in throw_codes else "skipped"}: {WHY}"',
         "",
         "    invoke-static {v0, v1}, Landroid/util/Slog;->w(Ljava/lang/String;Ljava/lang/String;)I",
         "",
@@ -217,7 +273,7 @@ def early_return(sig):
     return 3, head + log + [
         f"    new-instance v0, {PME}",
         "",
-        f"    const/16 v1, {THROW[sig]}",
+        f"    const/16 v1, {throw_codes[sig]}",
         "",
         f'    const-string v2, "{MSG}"',
         "",
@@ -294,6 +350,7 @@ def samsung_sites(root, foreign_at):
 
 def main(root):
     classes = {BASE: [], IMPL: []}
+    flattened = []
     foreign = []
     foreign_at = []
     for dirpath, _, files in os.walk(root):
@@ -305,6 +362,10 @@ def main(root):
                 text = f.read()
             cls = re.match(r"^\.class (?:[a-z-]+ )*(L\S+;)$", text.split("\n", 1)[0])
             cls = cls.group(1) if cls else None
+            if cls == FLATTENED:
+                flattened.append(path)
+                verify_flattened_apex(path)
+                continue
             if cls in classes:
                 classes[cls].append(path)
                 if cls == IMPL:
@@ -319,6 +380,8 @@ def main(root):
                     if m.group(1) not in READS:
                         foreign.append(f"{os.path.relpath(path, root)}: IApexService.{m.group(1)}")
                         foreign_at.append((path, m.group(1)))
+    if len(flattened) > 1:
+        sys.exit(f"{FLATTENED} found {len(flattened)} times, expected at most once")
     for cls, paths in classes.items():
         if len(paths) != 1:
             sys.exit(f"{cls} found {len(paths)} times, expected once")
@@ -328,9 +391,15 @@ def main(root):
     with open(base_path) as f:
         base = methods(f.read().split("\n"), base_path)
     targets = TARGETS
+    throw_codes = THROW
     samsung = False
     path = classes[IMPL][0]
-    if not all(len(base.get(sig, [])) == 1 and "abstract" in base[sig][0][2] for sig in TARGETS):
+    oneui14 = all(len(base.get(sig, [])) == 1 and "abstract" in base[sig][0][2]
+                  for sig in ONEUI14_TARGETS)
+    if oneui14:
+        targets = ONEUI14_TARGETS
+        throw_codes = ONEUI14_THROW
+    elif not all(len(base.get(sig, [])) == 1 and "abstract" in base[sig][0][2] for sig in TARGETS):
         with open(path) as f:
             impl_sigs = methods(f.read().split("\n"), path)
         extra = [sig for sig in TARGETS if sig not in SAMSUNG_TARGETS]
@@ -387,16 +456,16 @@ def main(root):
         head, end, mods = found[0]
         if not mods <= CONCRETE:
             sys.exit(f"{rel}: {sig} has unexpected modifiers {sorted(mods)}")
-        if sig in THROW:
+        if sig in throw_codes:
             body = lines[head:end]
             if not any(l.strip().startswith("invoke-direct {") and l.rstrip().endswith(PME_INIT) for l in body):
                 sys.exit(f"{rel}: {sig} does not throw PackageManagerException(int, String)")
-            if not any(re.match(rf"^\s*const/16 [vp]\d+, {THROW[sig]}$", l) for l in body):
-                sys.exit(f"{rel}: {sig} does not use error code {THROW[sig]}")
+            if not any(re.match(rf"^\s*const/16 [vp]\d+, {throw_codes[sig]}$", l) for l in body):
+                sys.exit(f"{rel}: {sig} does not use error code {throw_codes[sig]}")
         sites.append((head, end, sig))
     for head, end, sig in sorted(sites, reverse=True):
         loc, count, j = entry(lines, head, end, rel, sig)
-        need, code = early_return(sig)
+        need, code = early_return(sig, throw_codes)
         if count < need:
             if need + param_registers(sig) > 16:
                 sys.exit(f"{rel}: {sig}: no room for {need} registers")
@@ -410,7 +479,7 @@ def main(root):
         print(f"{rel}: {len(targets)} state-changing methods return at entry (no isApexSupported here)",
               file=sys.stderr)
     else:
-        print(f"{rel}: isApexSupported() false, {len(TARGETS) - 1} state-changing methods return at entry",
+        print(f"{rel}: isApexSupported() false, {len(targets) - 1} state-changing methods return at entry",
               file=sys.stderr)
     for d in sorted({rel.split(os.sep)[0]} | extra_dirs):
         print(d)

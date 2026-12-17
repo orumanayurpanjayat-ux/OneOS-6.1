@@ -91,17 +91,32 @@ class ImagesTest {
         assertTrue(oneui.presentsGms)
         assertFalse(oneui.gmsHideable)
         assertEquals(SystemFamily.ONEUI, oneui.family)
+        // Owner-supplied S24 Ultra One UI 6.1.1 image: exact local pin, Android 14; it has no fake download URL.
+        val oneui61 = Images.ONEUI61_S928B
+        assertEquals(Images.ID_ONEUI61_S928B, oneui61.id)
+        assertEquals(34, oneui61.sdk)
+        assertEquals("S928BXXS4AYB8", oneui61.buildId)
+        assertEquals(8_594_145_280L, oneui61.rawBytes)
+        assertEquals("3842120e70c94e3334657120f56061cfcd9d0e11cbf17ce32d5c5e29f1a0dc2c", oneui61.rawSha256)
+        assertEquals(5_348_815_296L, oneui61.gzBytes)
+        assertEquals("8deb3e1eb22cd9f4a6face3342d411e7aa23e51976ece7736812908fdf898fa9", oneui61.gzSha256)
+        assertTrue(oneui61.localOnly)
+        assertNull(oneui61.downloadUrl)
+        assertNull(oneui61.mirrorUrl)
+        assertFalse(oneui61.googleServices)
+        assertEquals(SystemFamily.ONEUI, oneui61.family)
         // 0.4.73: OriginOS 7 presents the Play services of its own gmssystem payload, as the Pixel images.
         assertEquals(listOf(pixel, Images.PIXEL_KODIAK, Images.PIXEL_KOMODO, Images.INFINITYX, Images.HYPEROS_HONGKONG, Images.NOTHING_ASTEROIDS, Images.ORIGINOS7, Images.ONEUI95, Images.PIXELOS_ONYX, Images.EVOX_GARNET, Images.PIXEL18_PANTHER), Images.ALL.filter { it.presentsGms })
         assertEquals(listOf(n6, xin, Images.NOTHING_METROID, Images.OXYGEN16, Images.OXYGEN17_PAD, Images.LINEAGE24, Images.ANDROID18_GSI), Images.ALL.filter { it.gmsHideable })
         assertTrue(pixel.copy(presentsGms = false).gmsHideable)
         assertEquals(
             listOf(n6, xin, pixel, Images.PIXEL_KODIAK, Images.PIXEL_KOMODO, Images.INFINITYX, Images.HYPEROS_LHASA, Images.HYPEROS_HONGKONG, Images.NOTHING_METROID, Images.NOTHING_ASTEROIDS, Images.OXYGEN16,
-                Images.OXYGEN17_PAD, Images.ORIGINOS7, Images.LINEAGE24, Images.ONEUI95, Images.PIXELOS_ONYX, Images.EVOX_GARNET, Images.ANDROID18_GSI, Images.PIXEL18_PANTHER),
+                Images.OXYGEN17_PAD, Images.ORIGINOS7, Images.LINEAGE24, Images.ONEUI95, oneui61, Images.PIXELOS_ONYX, Images.EVOX_GARNET, Images.ANDROID18_GSI, Images.PIXEL18_PANTHER),
             Images.ALL,
         )
         // 0.4.67: OxygenOS 16 is the one SDK 36 image, of its own family; nothing past ARMv8.2 in its core binaries.
         assertEquals(listOf(Images.OXYGEN16), Images.ALL.filter { it.sdk == 36 })
+        assertEquals(listOf(oneui61), Images.ALL.filter { it.sdk == 34 })
         assertEquals(SystemFamily.OXYGENOS, Images.OXYGEN16.family)
         assertEquals(emptyList<String>(), Images.OXYGEN16.cpuRequired)
         // HyperOS (docs/hyperos.md): on the shared folder from 0.4.31; its own system family.
@@ -179,7 +194,7 @@ class ImagesTest {
             listOf(
                 SystemFamily.COLOROS, SystemFamily.COLOROS,
                 SystemFamily.PIXEL, SystemFamily.PIXEL, SystemFamily.PIXEL,
-                SystemFamily.INFINITYX, SystemFamily.HYPEROS, SystemFamily.HYPEROS, SystemFamily.NOTHING, SystemFamily.NOTHING, SystemFamily.OXYGENOS, SystemFamily.OXYGENOS, SystemFamily.ORIGINOS, SystemFamily.LINEAGE, SystemFamily.ONEUI, SystemFamily.PIXELOS, // 0.5.35: PixelOS its own family
+                SystemFamily.INFINITYX, SystemFamily.HYPEROS, SystemFamily.HYPEROS, SystemFamily.NOTHING, SystemFamily.NOTHING, SystemFamily.OXYGENOS, SystemFamily.OXYGENOS, SystemFamily.ORIGINOS, SystemFamily.LINEAGE, SystemFamily.ONEUI, SystemFamily.ONEUI, SystemFamily.PIXELOS, // 0.5.35: PixelOS its own family
                 SystemFamily.PIXEL, // 0.5.56: Evolution X in the Pixel family for the A36 test
                 SystemFamily.PIXEL, // Android 18 Developer Preview (Google's GSI) in the Pixel family for its data
                 SystemFamily.PIXEL, // Android 18 Developer Preview, Pixel 7 build
@@ -193,7 +208,7 @@ class ImagesTest {
 
         for (i in Images.ALL) {
             // 0.4.67: SDK 37 (One UI 9) for all but OxygenOS 16 (SDK 36, One UI 8); 0.5.41 OxygenOS 17 for tablets is SDK 37.
-            assertEquals(i.id, if (i.id == Images.ID_OXYGEN16) 36 else 37, i.sdk)
+            assertEquals(i.id, when (i.id) { Images.ID_OXYGEN16 -> 36; Images.ID_ONEUI61_S928B -> 34; else -> 37 }, i.sdk)
             for (h in listOf(i.gzSha256, i.rawSha256)) assertTrue(h.matches(Regex("[0-9a-f]{64}")))
         }
         // Sizes tell the images apart (the picker identifies by size first).
@@ -320,7 +335,7 @@ class ImagesTest {
             Profiles.S_PLUS_8750 to listOf(xin, Images.PIXEL_KOMODO, ifx, lineage, hyper, hyperHk, nothing, origin, Images.PIXELOS_ONYX, Images.EVOX_GARNET, Images.PIXEL18_PANTHER, Images.ONEUI95),
             Profiles.FOLD8 to listOf(n6, pixel, ifx, lineage, hyper, hyperHk, nothing, origin, Images.EVOX_GARNET, Images.ONEUI95),
             Profiles.S_8850 to listOf(xin, Images.PIXEL_KODIAK, ifx, lineage, hyper, hyperHk, nothing, origin, Images.PIXELOS_ONYX, Images.EVOX_GARNET, Images.PIXEL18_PANTHER, Images.ONEUI95),
-            Profiles.S_ULTRA_8650 to listOf(xin, Images.PIXEL_KOMODO, ifx, lineage, hyper, hyperHk, nothing, origin, Images.PIXELOS_ONYX, Images.EVOX_GARNET, Images.PIXEL18_PANTHER, Images.ONEUI95), // 0.4.82
+            Profiles.S_ULTRA_8650 to listOf(xin, Images.PIXEL_KOMODO, ifx, lineage, hyper, hyperHk, nothing, origin, Images.ONEUI61_S928B, Images.PIXELOS_ONYX, Images.EVOX_GARNET, Images.PIXEL18_PANTHER, Images.ONEUI95), // 0.4.82; S24 Ultra-only Android 14 image
             Profiles.S_8550 to listOf(xin, Images.PIXEL_KOMODO, ifx, lineage, hyper, hyperHk, Images.OXYGEN16, nothing, origin, Images.PIXELOS_ONYX, Images.EVOX_GARNET, Images.PIXEL18_PANTHER, Images.ONEUI95), // 0.4.82; 0.4.91 OxygenOS 16; 0.5.19 Nothing OS
             Profiles.S_9945 to listOf(xin, Images.PIXEL_KOMODO, ifx, lineage, hyper, hyperHk, nothing, origin, Images.PIXELOS_ONYX, Images.EVOX_GARNET, Images.PIXEL18_PANTHER, Images.ONEUI95), // 0.4.83
             Profiles.S_PLUS_9945 to listOf(xin, Images.PIXEL_KOMODO, ifx, lineage, hyper, hyperHk, nothing, origin, Images.PIXELOS_ONYX, Images.EVOX_GARNET, Images.PIXEL18_PANTHER, Images.ONEUI95), // 0.4.83

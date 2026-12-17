@@ -36,6 +36,8 @@ import sys
 
 REL = os.path.join("com", "android", "server", "pdb", "PersistentDataBlockService.smali")
 CLS = "Lcom/android/server/pdb/PersistentDataBlockService;"
+LEGACY_REL = os.path.join("com", "android", "server", "PersistentDataBlockService.smali")
+LEGACY_CLS = "Lcom/android/server/PersistentDataBlockService;"
 MARK = "guest_pdb_frp_writes_fail"
 
 
@@ -89,16 +91,33 @@ def inlined_shape(root, d):
 def main():
     if len(sys.argv) != 2:
         fail(__doc__)
+    global REL, CLS
     root = sys.argv[1]
-    hits = [d for d in sorted(os.listdir(root)) if d.startswith("smali") and os.path.isfile(os.path.join(root, d, REL))]
+    hits = [(d, rel, cls) for d in sorted(os.listdir(root) if os.path.isdir(root) else [])
+            if d.startswith("smali") for rel, cls in ((REL, CLS), (LEGACY_REL, LEGACY_CLS))
+            if os.path.isfile(os.path.join(root, d, rel))]
     if len(hits) != 1:
         fail("PersistentDataBlockService in %d dex dirs" % len(hits))
-    d = hits[0]
+    d, REL, CLS = hits[0]
     p = os.path.join(root, d, REL)
     t = open(p, encoding="utf-8").read()
     if MARK in t:
         fail("already patched")
     if not re.search(r"^\.method [^\n]*getBlockOutputChannelIgnoringFrp\(\)Ljava/nio/channels/FileChannel;$", t, re.M):
+        if CLS == LEGACY_CLS:
+            # One UI 6.1.1 (S928BXXS4AYB8) has no FRP-inactive gate before
+            # its single getBlockOutputChannel() helper. guest_pdb_readonly.py
+            # has already redirected that helper to /dev/null, so there is no
+            # SecurityException path to relax. If Samsung later adds a gate,
+            # stop instead of assuming it is safe to bypass.
+            if "enforceFactoryResetProtectionInactive()V" in t:
+                fail("legacy FRP gate found; no verified pre-write call shape")
+            legacy = method(t, "getBlockOutputChannel()Ljava/nio/channels/FileChannel;")
+            if '"/dev/null"' not in legacy.group(2) or legacy.group(2).count("RandomAccessFile;-><init>") != 1:
+                fail("legacy getBlockOutputChannel() is not the verified /dev/null write path")
+            print("%s: no FRP-active check before the redirected write-open; unchanged" % MARK,
+                  file=sys.stderr)
+            return
         return inlined_shape(root, d)
     ign = method(t, "getBlockOutputChannelIgnoringFrp()Ljava/nio/channels/FileChannel;")
     if '"/dev/null"' not in ign.group(2):

@@ -97,6 +97,8 @@ val packageSets: Map<String, Pair<File, List<String>>> = linkedMapOf(
     "oneui95-f8" to (File(repoRoot, "out/overlays_oneui95_f8_r12") to listOf("tethering_payload.img")),
     // Tester builds (oneui8test3): One UI 9.5 on One UI 8, the r10 files plus the image's own modules One UI 8 cannot lend (tethering among them).
     "oneui95-a16" to (File(repoRoot, "out/overlays_oneui95_a16_r11") to listOf("tethering_payload.img")),
+    // S24 Ultra One UI 6.1.1. Its local firmware overlays are part of the ordinary S25 package.
+    "oneui61-s24u" to (File(repoRoot, "out/overlays_oneui61_s24u_r15") to listOf("tethering_payload.img", "OneOSFoldCutout.apk", "OneOSGuest.apk")),
     // ColorOS 17 on the S22s held on One UI 8 (0.5.51): the X9U IN set for One UI 8. Tethering stays One UI's.
     "x9u-in-1105-a16" to (File(repoRoot, "out/overlays_x9u_in_1105_a16_r20") to listOf("tethering_payload.img", "OneOSWallpapersFoldGrid.apk")),
     // Nothing OS 5 on the S22s held on One UI 8 (0.5.59, pull request #416 by ItsJustJoshDev). Tethering stays One UI's.
@@ -149,13 +151,14 @@ val setRemoteIds: Map<String, String> = File(packagesDir, "remote.txt").takeIf {
             ?: throw GradleException("packages/remote.txt: not a '<sha256> <source>[,<source>...]' line: $l")
         m.groupValues[1] to m.groupValues[2]
     } ?: emptyMap()
-val packedSets: Set<String> = if (seriesId == null) {
+val selectedSets: Set<String> = if (seriesId == null) {
     packageSets.keys
 } else {
     val sets = seriesSets[seriesId] ?: throw GradleException("oneos.series: '$seriesId' is not in packages/series.txt (${seriesSets.keys})")
     (sets - packageSets.keys).takeIf { it.isNotEmpty() }?.let { throw GradleException("packages/series.txt: $seriesId names unknown sets $it") }
     sets
 }
+val packedSets: Set<String> = selectedSets
 // Session scripts copied from switcher/assets at build time (plus the expected
 // installd table). oneos_tunnel.sh (the server tunnel) and 7zz are never shipped.
 val sessionScripts: Map<String, File> = linkedMapOf(
@@ -298,9 +301,12 @@ if (a17OnA16) {
     fullAssetsSource.copyRecursively(fullAssetsA17OnA16)
     val copy = File(fullAssetsA17OnA16, "root/oneos_root.sh")
     val text = copy.readText()
-    val off = "\nONEOS_A17_ON_A16=0\n"
-    if (Regex(Regex.escape(off)).findAll(text).count() != 1) throw GradleException("oneos_root.sh: expected exactly one line ONEOS_A17_ON_A16=0")
-    var tester = text.replace(off, "\nONEOS_A17_ON_A16=1\n")
+    var tester = text
+    if (a17OnA16) {
+        val off = "\nONEOS_A17_ON_A16=0\n"
+        if (Regex(Regex.escape(off)).findAll(tester).count() != 1) throw GradleException("oneos_root.sh: expected exactly one line ONEOS_A17_ON_A16=0")
+        tester = tester.replace(off, "\nONEOS_A17_ON_A16=1\n")
+    }
     if (aospOnA16) {
         val aospOff = "\nONEOS_AOSP_ON_A16=0\n"
         if (Regex(Regex.escape(aospOff)).findAll(tester).count() != 1) throw GradleException("oneos_root.sh: expected exactly one line ONEOS_AOSP_ON_A16=0")
@@ -398,8 +404,8 @@ abstract class OneOsFilesTask : DefaultTask() {
             sizes[sum] = src.length()
         }
         // A set file: in the APK (packSets), else its size and Drive id only.
-        fun putSet(src: File, sum: String, problems: MutableList<String>) {
-            if (pack) { put(src, sum); return }
+        fun putSet(src: File, sum: String, problems: MutableList<String>, forceLocal: Boolean = false) {
+            if (pack || forceLocal) { put(src, sum); return }
             val id = ids[sum]
             if (id == null) { problems += "${src.name} ($sum) is not on Drive: run scripts/release-files.py"; return }
             sizes[sum] = src.length()
@@ -430,7 +436,7 @@ abstract class OneOsFilesTask : DefaultTask() {
                     !f.isFile -> problems += "$n is missing from $dir"
                     f.length() > receiveMax -> problems += "$n is ${f.length()} bytes, over root's receive limit ($receiveMax)"
                     sha(f) != sum -> problems += "$n differs from packages/$id.sha256 (a rebuilt overlay?)"
-                    else -> putSet(f, sum, problems)
+                    else -> putSet(f, sum, problems, forceLocal = id == "oneui61-s24u")
                 }
             }
             if (problems.isNotEmpty()) throw GradleException("package set $id:\n  " + problems.joinToString("\n  "))

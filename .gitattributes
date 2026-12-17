@@ -5,3 +5,11 @@ switcher/patches/fold8-coloros/systemui.patch whitespace=-blank-at-eol
 # must not turn them into CRLF files (mksh treats the carriage return as part
 # of shell keywords and the guest takeover dies before zygote starts).
 *.sh text eol=lf
+
+# Host installd tables carry a line-sensitive SHA-256 trailer; keep these
+# fixtures LF on Windows too so the parser validates the same bytes as CI.
+switcher/patches/host_installd*.txt text eol=lf
+app-android/core/model/src/test/resources/host_installd_oneui80.txt text eol=lf
+app-android/core/model/src/test/resources/bundles/** text eol=lf
+app-android/core/model/src/test/resources/packages/*.guards.txt text eol=lf
+app-android/packages/*.guards.txt text eol=lf

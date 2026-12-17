@@ -256,8 +256,13 @@ def main(root, table):
             continue
         name, code, sig = line.split()
         host[name] = (int(code), sig)
+    # Samsung's Android 14 IInstalld AIDL exposes these fields as
+    # `public static final`, while the newer AOSP/ColorOS jars commonly omit
+    # the visibility token in smali. Both spellings carry the same transaction
+    # map; accept only those exact generated field forms.
     guest_codes = {m.group(1): int(m.group(2), 16) for m in re.finditer(
-        r"^\.field static final TRANSACTION_(\w+):I = 0x([0-9a-f]+)", open(find(root, STUB)).read(), re.M)}
+        r"^\.field (?:public )?static final TRANSACTION_(\w+):I = 0x([0-9a-f]+)",
+        open(find(root, STUB)).read(), re.M)}
 
     path = find(root, PROXY)
     lines = open(path).read().split("\n")

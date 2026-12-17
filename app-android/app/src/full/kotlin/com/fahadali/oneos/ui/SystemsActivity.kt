@@ -152,19 +152,24 @@ internal object SystemsNav {
         val prefs = a.getSharedPreferences("download_mirror", Context.MODE_PRIVATE)
         // 0.5.57: "Download in OneOS" first (fastest server, resume, checked file, straight into setup); the
         // browser links stay under it for Drive and gofile, which only a browser can use.
-        val browser = listOfNotNull(
-            Triple("sourceforge", a.getString(R.string.systems_browser_sourceforge), image.mirrorUrl),
+        val browser = if (image.localOnly) emptyList() else listOfNotNull(
+            image.mirrorUrl?.let { Triple("sourceforge", a.getString(R.string.systems_browser_sourceforge), it) },
             image.downloadUrl?.let { Triple("drive", a.getString(R.string.systems_browser_drive), it) },
             Triple("gofile", a.getString(R.string.systems_browser_gofile), Images.GOFILE_FOLDER_URL),
         )
         val last = prefs.getString("last", "sourceforge")
         val items = browser.sortedBy { if (it.first == last) 0 else 1 }
         // New look (wr3cckl3ss): last, the file already downloaded, picked from this phone's storage.
-        val pickOnPhone = com.fahadali.oneos.session.SessionPrefs.newLook(a)
-        val labels = listOf(a.getString(R.string.systems_download_in_app)) + items.map { it.second } +
-            listOfNotNull(a.getString(R.string.systems_pick_on_phone).takeIf { pickOnPhone })
+        val pickOnPhone = image.localOnly || com.fahadali.oneos.session.SessionPrefs.newLook(a)
+        val labels = if (image.localOnly) listOf(a.getString(R.string.systems_pick_on_phone)) else
+            listOf(a.getString(R.string.systems_download_in_app)) + items.map { it.second } +
+                listOfNotNull(a.getString(R.string.systems_pick_on_phone).takeIf { pickOnPhone })
         AlertDialog.Builder(a).setTitle(a.getString(R.string.systems_mirror_title, image.name))
             .setItems(labels.toTypedArray()) { _, which ->
+                if (image.localOnly) {
+                    if (a is SystemsActivity) a.choose(image.id) else a.startActivity(Intent(a, ImageActivity::class.java))
+                    return@setItems
+                }
                 if (which == 0) { inApp(a, image); return@setItems }
                 if (pickOnPhone && which == labels.lastIndex) {
                     // The systems page picks it for this card; elsewhere the OS image page does the picking.

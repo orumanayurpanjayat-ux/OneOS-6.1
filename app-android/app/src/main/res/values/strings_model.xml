@@ -17,6 +17,7 @@
     <string name="image_desc_originos7_pd2609ma">vivo\'s Android 17 system, for the S23 to S26 series and the Z Fold7 and Fold8 phones. Experimental. With Google apps.</string>
     <string name="image_desc_lineage24_infiniti">LineageOS 24 (Android 17) from the OnePlus 15. Experimental. Google apps come from One UI.</string>
     <string name="image_desc_oneui95_s948b">Samsung\'s One UI 9.5 (Android 17) from the Galaxy S26 Ultra, for phones on One UI 9. With Google apps.</string>
+    <string name="image_desc_oneui61_s928b">Samsung One UI 6.1.1 (Android 14) from the Galaxy S24 Ultra. Supplied separately; not hosted by OneOS.</string>
     <string name="image_desc_pixelos17_onyx">PixelOS (Android 17): the Pixel experience with Google\'s apps, built for the Galaxy A series\' CPUs.</string>
     <string name="image_desc_evox17_garnet">Evolution X (Android 17): Pixel style with deep customization, built for the Galaxy A series\' CPUs.</string>
     <string name="image_desc_android18_gsi">Android 18 Developer Preview: Google\'s own build with Google\'s apps. A preview: expect rough edges.</string>

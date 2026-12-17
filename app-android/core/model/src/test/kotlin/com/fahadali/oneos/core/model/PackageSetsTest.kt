@@ -49,7 +49,7 @@ class PackageSetsTest {
         assertEquals("out/overlays_pixel_f8u_r22", pixel.sourceDir)
         assertEquals(
             listOf(PackageSets.N6_GLOBAL_F8, n6, PackageSets.X9U_IN_1105_SULTRA, pixel, PackageSets.PIXEL_SULTRA, PackageSets.PIXEL_F8, PackageSets.PIXEL9_SULTRA,
-                PackageSets.INFINITYX, PackageSets.HYPER_F8U, PackageSets.HYPER_HK, PackageSets.NOTHING_F8U, PackageSets.NOTHING_A, PackageSets.OXYGEN16, PackageSets.OXYGEN17_PAD, PackageSets.ORIGINOS, PackageSets.LINEAGE, PackageSets.ONEUI95, PackageSets.ONEUI95_F8, PackageSets.ONEUI95_A16, PackageSets.X9U_IN_1105_A16, PackageSets.NOTHING_A_A16, PackageSets.PIXELOS, PackageSets.EVOX, PackageSets.ANDROID18, PackageSets.PIXEL18, PackageSets.EVOX_A16, PackageSets.PIXEL18_A16,
+                PackageSets.INFINITYX, PackageSets.HYPER_F8U, PackageSets.HYPER_HK, PackageSets.NOTHING_F8U, PackageSets.NOTHING_A, PackageSets.OXYGEN16, PackageSets.OXYGEN17_PAD, PackageSets.ORIGINOS, PackageSets.LINEAGE, PackageSets.ONEUI95, PackageSets.ONEUI95_F8, PackageSets.ONEUI95_A16, PackageSets.ONEUI61_S24U, PackageSets.X9U_IN_1105_A16, PackageSets.NOTHING_A_A16, PackageSets.PIXELOS, PackageSets.EVOX, PackageSets.ANDROID18, PackageSets.PIXEL18, PackageSets.EVOX_A16, PackageSets.PIXEL18_A16,
                 PackageSets.LINEAGE_A16, PackageSets.PIXELOS_A16, PackageSets.INFINITYX_A16, PackageSets.HYPER_HK_A16),
             PackageSets.ALL,
         )
@@ -277,7 +277,10 @@ class PackageSetsTest {
             assertEquals(s.names.size, s.names.toSet().size)
             assertTrue(s.omitted.none { it in s.names })
             assertTrue(s.names.none { it == Images.STAGE_NAME })
-            assertTrue(s.id, s.names.containsAll(commonPayloads + "guards.txt" + "services_patched.jar"))
+            val payloads = if (s.id == PackageSets.ID_ONEUI61_S24U) {
+                listOf("art", "i18n", "runtime", "sdkext", "extservices", "permission", "cellbroadcast", "appsearch", "mediaprovider", "adservices", "rkpd", "healthfitness", "ondevicepersonalization", "configinfrastructure", "conscrypt").map { "${it}_payload.img" }
+            } else commonPayloads
+            assertTrue(s.id, s.names.containsAll(payloads + "guards.txt" + "services_patched.jar"))
             assertEquals(s.id, FileRole.GUARDS, s.file("guards.txt")!!.role)
             // Executable: surfaceflinger_patched and vold_patched only (root's file_mode, deploy-phone.sh's push).
             for (f in s.files) assertEquals("${s.id} ${f.name}", if (f.name in setOf("surfaceflinger_patched", "vold_patched")) "0755" else "0644", f.mode)

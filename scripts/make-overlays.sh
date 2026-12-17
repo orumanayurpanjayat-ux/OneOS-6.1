@@ -15,10 +15,20 @@ APKTOOL=${APKTOOL:-$(ls "$ROOT"/mysticgsi/tools/apktool/*.jar 2>/dev/null | head
 SDK="${ANDROID_HOME:-/opt/android-sdk}"
 BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
 AJ=$(ls "$SDK"/platforms/android-*/android.jar | sort -V | tail -1)
-DEBUGFS=$(command -v debugfs || echo /usr/sbin/debugfs)
+DEBUGFS=${DEBUGFS:-$(command -v debugfs || echo /usr/sbin/debugfs)}
+if [ -d "$IMG" ]; then
+    # MIO Kitchen's extracted system tree has the same paths debugfs sees in
+    # system.img. Read that tree directly so overlay rebuilds do not extract
+    # the multi-gigabyte image again. The wrapper delegates payload images to
+    # the real debugfs binary.
+    ONEOS_IMAGE_ROOT=$(cd "$IMG" && pwd -P)
+    ONEOS_REAL_DEBUGFS=$DEBUGFS
+    DEBUGFS="$ROOT/scripts/debugfs-rootfs.sh"
+    export ONEOS_IMAGE_ROOT ONEOS_REAL_DEBUGFS
+fi
 # A file the image has (ColorOS's own jars are not in a Pixel image).
 in_image() { "$DEBUGFS" -R "stat $1" "$IMG" 2>&1 | grep -q '^Inode:'; }
-[ -f "$IMG" ] || { echo "usage: $0 <system.img> [outdir]" >&2; exit 2; }
+[ -f "$IMG" ] || [ -d "$IMG" ] || { echo "usage: $0 <system.img|extracted-system-root> [outdir]" >&2; exit 2; }
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -363,22 +373,38 @@ java -jar "$APKTOOL" d -q -f -r -o "$WORK/services" "$WORK/services.jar"
 # Files a patcher changes are newer than this (scripts/dex-split-move.py, below).
 sleep 1; touch "$WORK/services.decoded"; sleep 1
 SMALI=$(grep -rl "Desired display mode specs from SurfaceFlinger are null" "$WORK/services" | head -1)
-[ -n "$SMALI" ] || { echo "LocalDisplayAdapter not found in services.jar" >&2; exit 1; }
-# Google's own SurfaceFlinger returns the specs, so the fallback is for ColorOS; the Android 18 preview GSI writes
-# the check with other registers and a goto, which the patcher does not know: left as Google wrote it there.
-if ! in_image /system/framework/oplus-services.jar && grep -A4 'Desired display mode specs from SurfaceFlinger are null' "$SMALI" | grep -q 'goto :goto_'; then
-    echo "LocalDisplayAdapter: Google's null mode specs check (goto shape), not patched (no OPPO SurfaceFlinger here)"
+if [ -z "$SMALI" ] && "$DEBUGFS" -R "cat /system/build.prop" "$IMG" 2>/dev/null | grep -q '^ro.build.version.oneui='; then
+    # Samsung's Android 14 framework uses a different display adapter path and
+    # does not contain the AOSP/ColorOS error string this patcher recognizes.
+    # Keep the Samsung implementation intact instead of inventing an offset.
+    echo "LocalDisplayAdapter: Samsung framework shape has no guarded AOSP/ColorOS anchor; left unchanged"
+elif [ -z "$SMALI" ]; then
+    echo "LocalDisplayAdapter not found in services.jar" >&2
+    exit 1
 else
-    python3 -I "$ROOT/switcher/patches/display_mode_specs.py" "$SMALI"
+    # Google's own SurfaceFlinger returns the specs, so the fallback is for ColorOS; the Android 18 preview GSI writes
+    # the check with other registers and a goto, which the patcher does not know: left as Google wrote it there.
+    if ! in_image /system/framework/oplus-services.jar && grep -A4 'Desired display mode specs from SurfaceFlinger are null' "$SMALI" | grep -q 'goto :goto_'; then
+        echo "LocalDisplayAdapter: Google's null mode specs check (goto shape), not patched (no OPPO SurfaceFlinger here)"
+    else
+        python3 -I "$ROOT/switcher/patches/display_mode_specs.py" "$SMALI"
+    fi
+    DISPLAY_DIR="$(basename "$(dirname "$(dirname "$(dirname "$(dirname "$(dirname "$SMALI")")")")")")"
 fi
-DISPLAY_DIR="$(basename "$(dirname "$(dirname "$(dirname "$(dirname "$(dirname "$SMALI")")")")")")"
 # And never let the guest send user-key calls to the host's vold
 # (patches/guest_no_vold_keys.py).
 KEY_DIRS=$(python3 -I "$ROOT/switcher/patches/guest_no_vold_keys.py" "$WORK/services")
 # ColorOS forces every brightness through the composer; Android's own choice again (composer where it can, else
 # the lights HAL): MediaTek Galaxy As' composer refuses it (A16 4G R3168, black screen at the slider).
 # patches/coloros_sc_brightness_auto.py prints nothing for an image without the forced call.
-KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/coloros_sc_brightness_auto.py" "$WORK/services")"
+IMAGE_ONEUI=$("$DEBUGFS" -R "cat /system/build.prop" "$IMG" 2>/dev/null | sed -n 's/^ro.build.version.oneui=//p' | head -n 1)
+if [ -n "$IMAGE_ONEUI" ]; then
+    # This patch is for ColorOS's forced composer brightness path. Samsung's
+    # Android 14 services.jar has a different display stack and must be left as-is.
+    echo "brightness: ColorOS composer override patch not applicable to One UI"
+else
+    KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/coloros_sc_brightness_auto.py" "$WORK/services")"
+fi
 # Skip the host vendor's APEX system services (patches/skip_host_apex_services.py).
 KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/skip_host_apex_services.py" "$WORK/services")"
 # Never let the guest reboot or shut down the shared phone (patches/guest_power_guards.py).
@@ -393,12 +419,13 @@ KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/guest_storage_guards.py
 # probes; One UI 8.0's differs only in slot 33, createOatDir, which the proxy blocks
 # under 8.5's table, and lacks Samsung's 74-78) for SDK 36 ones.
 IMAGE_SDK=$("$DEBUGFS" -R "cat /system/build.prop" "$IMG" 2>/dev/null | sed -n 's/^ro.build.version.sdk=//p' | head -n 1)
-case "$IMAGE_SDK" in
+HOST_SDK=${ONEOS_HOST_SDK:-$IMAGE_SDK}
+case "$HOST_SDK" in
     37) HOST_INSTALLD="$ROOT/switcher/patches/host_installd.txt" ;;
     36) HOST_INSTALLD="$ROOT/switcher/patches/host_installd_a16.txt" ;;
-    *) echo "image SDK ${IMAGE_SDK:-unknown}: no host installd table for it" >&2; exit 1 ;;
+    *) echo "host SDK ${HOST_SDK:-unknown}: no host installd table for it (set ONEOS_HOST_SDK only for a known host)" >&2; exit 1 ;;
 esac
-echo "installd: the image is SDK $IMAGE_SDK, host table $(basename "$HOST_INSTALLD")"
+echo "installd: guest image SDK ${IMAGE_SDK:-unknown}, host SDK $HOST_SDK table $(basename "$HOST_INSTALLD")"
 KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/guest_installd_abi.py" "$WORK/services" "$HOST_INSTALLD")"
 # KnoxGuard 3.0 is never started in a One UI guest (patches/samsung_no_knoxguard30.py): it cannot
 # reach the phone's KnoxGuard TA and locked the guest's screen asking for data to report to
@@ -548,14 +575,22 @@ if in_image /system/system_ext/framework/miui-services.jar; then
 fi
 # One UI images (set oneui95 r3): Privacy Display binder calls safe without a controller (CoreRune flags off).
 if "$DEBUGFS" -R "cat /system/build.prop" "$IMG" 2>/dev/null | grep -q '^ro.build.version.oneui='; then
-    KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/oneui_privacy_display_null_safe.py" "$WORK/services")" || exit 1
-    KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/oneui_privacy_display_controller_always.py" "$WORK/services")" || exit 1
+    if grep -qs 'mPrivacyDisplayController:Lcom/android/server/wm/PrivacyDisplayController;' "$WORK"/services/smali*/com/android/server/wm/WindowManagerServiceExt.smali; then
+        KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/oneui_privacy_display_null_safe.py" "$WORK/services")" || exit 1
+        KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/oneui_privacy_display_controller_always.py" "$WORK/services")" || exit 1
+    else
+        echo "Privacy Display: this One UI framework has no WindowManager controller; no patch needed"
+    fi
     # Set r6: VaultKeeperService unsupported when no ISehVaultKeeper HAL is registered (S23 family:
     # DmcService's boot-completed phase waited for it forever, setup wizard stuck, watchdog).
     KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/oneui_vaultkeeper_unreachable.py" "$WORK/services")" || exit 1
-    # Set r6: a vendor <signer> stanza emptied by ignore_mac_permissions_package is dropped, not fatal
-    # ("Unable to load SELinux MMAC policy" on the A07, S23 and Fold8).
-    KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/oneui_mmac_empty_signer.py" "$WORK/services")" || exit 1
+    # Set r6: only Samsung builds with the changed signer-XOR check need this
+    # compatibility patch. Android 14 / One UI 6.1 has no such check.
+    if grep -qs 'Only seinfo tag XOR package tags are allowed within a signer stanza' "$WORK"/services/smali*/com/android/server/pm/SELinuxMMAC.smali; then
+        KEY_DIRS="$KEY_DIRS $(python3 -I "$ROOT/switcher/patches/oneui_mmac_empty_signer.py" "$WORK/services")" || exit 1
+    else
+        echo "SELinux MMAC: this One UI framework has no signer-XOR check; no patch needed"
+    fi
 elif grep -qs 'ignore_mac_permissions_package' "$WORK"/services/smali*/com/android/server/pm/SELinuxMMAC.smali &&
      grep -qs 'Only seinfo tag XOR' "$WORK"/services/smali*/com/android/server/pm/Policy\$PolicyBuilder.smali; then
     # Android 18 preview (Pixel 18): the same flag, with the check in Policy$PolicyBuilder.build() (S22 Ultra on
@@ -1268,11 +1303,20 @@ if [ "${HYPEROS_FW:-0}" = 1 ] && [ -f "$OUT/framework_patched.jar" ]; then
     cp "$OUT/framework_patched.jar" "$WORK/framework-cam.jar"
 fi
 rm -f "$OUT/framework_patched.jar" "$OUT/libcamera_client_patched.so" "$OUT/libcameracompatbilityinfo_patched.so"
+# The owner-supplied Galaxy S24 Ultra One UI 6.1.1 image (Android 14) has an
+# ICameraService.connect signature the Android 17 host does not implement. Do
+# not build a partial transaction bridge for this exact image; guest_props.sh
+# disables the guest camera service for its cross-SDK session instead.
+if [ "$IMAGE_ONEUI" = 60101 ] &&
+   "$DEBUGFS" -R "cat /system/build.prop" "$IMG" 2>/dev/null | grep -qx 'ro.build.version.sdk=34' &&
+   "$DEBUGFS" -R "cat /system/build.prop" "$IMG" 2>/dev/null | grep -qx 'ro.build.PDA=S928BXXS4AYB8'; then
+    export ONEOS_NO_CAMERA_ABI=1
+    echo "camera bridge: disabled for the exact S928B Android 14 image (host ICameraService.connect signature differs)"
+fi
 # ONEOS_NO_CAMERA_ABI=1: no camera bridge in this set (0.4.66, the Android 16 OxygenOS set for One UI 8
 # phones: the host tables here are One UI 9's; One UI 8's camera numbering is not on the server yet).
 # The guest's camera then does not work; everything else is built as usual.
 # 0.5.22 first assumed a One UI image (One UI 9.5 S948BXXU6ZZKN) spoke the phone's ICameraService.
-IMAGE_ONEUI=$("$DEBUGFS" -R "cat /system/build.prop" "$IMG" 2>/dev/null | sed -n 's/^ro.build.version.oneui=//p' | head -n 1)
 # (It is not: One UI 9.5's ICameraService has injectSessionParamsN at 9, so every later code is
 # One UI 9.0's next method. A One UI image gets the bridge like any other.)
 # One UI 9.5's software floating features for guest_prepare.sh's merge (switcher/patches/oneui95_floating_add.txt).

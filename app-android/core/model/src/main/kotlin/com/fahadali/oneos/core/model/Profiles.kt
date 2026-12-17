@@ -240,6 +240,8 @@ object Profiles {
      * OxygenOS 16). A phone with both kinds of system takes it only while it is on One UI 9 (the Android version gate).
      */
     private val ONEUI95_CHOICE = ImageChoice(Images.ID_ONEUI95, PackageSets.ID_ONEUI95, tested = false)
+    /** Owner-supplied Android 14 image, isolated to the exact S24 Ultra profile. */
+    private val ONEUI61_S24U_CHOICE = ImageChoice(Images.ID_ONEUI61_S928B, PackageSets.ID_ONEUI61_S24U, tested = false)
     /** 0.5.35: the Z Fold8's own One UI 9.5 set, with Josh's Fold8 files ([PackageSets.ONEUI95_F8]). */
     private val ONEUI95_F8_CHOICE = ImageChoice(Images.ID_ONEUI95, PackageSets.ID_ONEUI95_F8, tested = false)
     /** Tester builds: One UI 9.5 on a One UI 8 phone, with the image's own modules One UI 8 cannot lend ([PackageSets.ONEUI95_A16]). */
@@ -569,7 +571,8 @@ object Profiles {
         codename = "e3q",
         socModel = "SM8650",
         form = FormFactor.BAR,
-        choices = listOf(X9U_IN_1105_CHOICE, PIXEL9_CHOICE, INFINITYX_TESTED, LINEAGE_CHOICE, HYPEROS_CHOICE, HYPEROS_HK_CHOICE, NOTHING_CHOICE, ORIGINOS_CHOICE) + ONEUI95_CHOICE,
+        choices = listOf(X9U_IN_1105_CHOICE, PIXEL9_CHOICE, INFINITYX_TESTED, LINEAGE_CHOICE, HYPEROS_CHOICE, HYPEROS_HK_CHOICE, NOTHING_CHOICE, ORIGINOS_CHOICE) +
+            ONEUI61_S24U_CHOICE + ONEUI95_CHOICE,
         notes = listOf(olderVendor("34 (Android 14)", "6.1")),
     ))
 

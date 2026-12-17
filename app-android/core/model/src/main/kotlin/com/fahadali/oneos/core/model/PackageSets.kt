@@ -180,6 +180,7 @@ object PackageSets {
     const val ID_ORIGINOS = "originos"
     const val ID_LINEAGE = "lineage"
     const val ID_ONEUI95 = "oneui95"
+    const val ID_ONEUI61_S24U = "oneui61-s24u"
     const val ID_ONEUI95_F8 = "oneui95-f8"
     const val ID_ONEUI95_A16 = "oneui95-a16"
     const val ID_OXYGEN17_PAD = "oxygen17pad"
@@ -1006,6 +1007,32 @@ object PackageSets {
     )
 
     /**
+     * S24 Ultra One UI 6.1.1 package set. Built from the owner's unpacked
+     * S928BXXS4AYB8 system tree and included in ordinary S25-series APK builds.
+     * The image-derived binaries stay local to the owner's build machine.
+     * The mismatched camera ABI and unsupported guest-vold image are not
+     * patched or included. Tethering remains the host's; the fold-only RRO is
+     * omitted.
+     */
+    private val ONEUI61_PAYLOADS = listOf(
+        "art", "i18n", "runtime", "sdkext", "extservices", "permission", "cellbroadcast", "appsearch",
+        "mediaprovider", "adservices", "rkpd", "healthfitness", "ondevicepersonalization", "configinfrastructure", "conscrypt",
+    ).map { PackageFile("${it}_payload.img", FileRole.APEX_PAYLOAD) }
+
+    val ONEUI61_S24U = PackageSet(
+        id = ID_ONEUI61_S24U,
+        imageId = Images.ID_ONEUI61_S928B,
+        sourceDir = "out/overlays_oneui61_s24u_r15",
+        files = listOf(
+            PackageFile("services_patched.jar", FileRole.GUARD_JAR),
+            PackageFile("guards.txt", FileRole.GUARDS),
+            PackageFile("oneos-apex-requires.txt", FileRole.GUEST_FIX),
+        ) + ONEUI61_PAYLOADS,
+        omitted = listOf(TETHERING, "OneOSFoldCutout.apk"),
+        approxBytes = 226_965_460L,
+    )
+
+    /**
      * One UI 9.5 on the Galaxy Z Fold8 only (0.5.35, Josh's pull request #328, r24): [ONEUI95]'s files with his Fold8
      * framework resources (Fold8OneUI95Framework.apk), SystemUI, Settings, Home and services.jar for the Fold8's two
      * panels, his framework_patched.jar (the Fold8's PDI fallback, gated on its model) and his guest app; the other
@@ -1362,7 +1389,7 @@ object PackageSets {
         approxBytes = 1_074_155_006L,
     )
 
-    val ALL: List<PackageSet> = listOf(N6_GLOBAL_F8, N6_F8U, X9U_IN_1105_SULTRA, PIXEL_F8U, PIXEL_SULTRA, PIXEL_F8, PIXEL9_SULTRA, INFINITYX, HYPER_F8U, HYPER_HK, NOTHING_F8U, NOTHING_A, OXYGEN16, OXYGEN17_PAD, ORIGINOS, LINEAGE, ONEUI95, ONEUI95_F8, ONEUI95_A16, X9U_IN_1105_A16, NOTHING_A_A16, PIXELOS, EVOX, ANDROID18, PIXEL18, EVOX_A16, PIXEL18_A16, LINEAGE_A16, PIXELOS_A16, INFINITYX_A16, HYPER_HK_A16)
+    val ALL: List<PackageSet> = listOf(N6_GLOBAL_F8, N6_F8U, X9U_IN_1105_SULTRA, PIXEL_F8U, PIXEL_SULTRA, PIXEL_F8, PIXEL9_SULTRA, INFINITYX, HYPER_F8U, HYPER_HK, NOTHING_F8U, NOTHING_A, OXYGEN16, OXYGEN17_PAD, ORIGINOS, LINEAGE, ONEUI95, ONEUI95_F8, ONEUI95_A16, ONEUI61_S24U, X9U_IN_1105_A16, NOTHING_A_A16, PIXELOS, EVOX, ANDROID18, PIXEL18, EVOX_A16, PIXEL18_A16, LINEAGE_A16, PIXELOS_A16, INFINITYX_A16, HYPER_HK_A16)
 
     fun byId(id: String, sets: List<PackageSet> = ALL): PackageSet? = sets.firstOrNull { it.id == id }
 }

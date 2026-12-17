@@ -67,6 +67,7 @@ import re
 import sys
 
 CLS = "Lcom/android/server/pdb/PersistentDataBlockService;"
+LEGACY_CLS = "Lcom/android/server/PersistentDataBlockService;"
 SVC = "PersistentDataBlockService.smali"
 STUB = "PersistentDataBlockService$1.smali"
 TAG = "PersistentDataBlockService"
@@ -74,6 +75,9 @@ TAG = "PersistentDataBlockService"
 CHANNEL_HDR = re.compile(
     r"^\.method (?:private |public |protected |final |static |synchronized )*"
     r"getBlockOutputChannelIgnoringFrp\(\)Ljava/nio/channels/FileChannel;$")
+LEGACY_CHANNEL_HDR = re.compile(
+    r"^\.method (?:private |public |protected |final |static |synchronized )*"
+    r"getBlockOutputChannel\(\)Ljava/nio/channels/FileChannel;$")
 WIPE_HDR = re.compile(
     r"^\.method (?:private |public |protected |final |static |synchronized )*"
     r"wipe\(\)V$")
@@ -121,13 +125,19 @@ def entry_index(lines, start, end, path):
 def patch_write_open(path):
     """Redirect the one writable RandomAccessFile open to /dev/null, and log."""
     lines = open(path).read().split("\n")
-    if not any(l.startswith(".class ") and l.rstrip().endswith(CLS) for l in lines):
-        sys.exit(f"{path}: not {CLS}")
-    start, end = method_bounds(lines, CHANNEL_HDR, path)
+    class_line = next((l for l in lines if l.startswith(".class ")), "")
+    if not any(class_line.rstrip().endswith(cls) for cls in (CLS, LEGACY_CLS)):
+        sys.exit(f"{path}: not a recognized PersistentDataBlockService class")
+    headers = [header for header in (CHANNEL_HDR, LEGACY_CHANNEL_HDR)
+               if any(header.match(line) for line in lines)]
+    if len(headers) != 1:
+        sys.exit(f"{path}: expected one recognized block-output helper, found {len(headers)}")
+    header = headers[0]
+    start, end = method_bounds(lines, header, path)
 
     inits = [i for i in range(start, end) if RAF_INIT.match(lines[i])]
     if len(inits) != 1:
-        sys.exit(f"{path}: getBlockOutputChannelIgnoringFrp has {len(inits)} "
+        sys.exit(f"{path}: block-output helper has {len(inits)} "
                  f"RandomAccessFile(<init>) calls, expected one")
     _, path_reg, mode_reg = RAF_INIT.match(lines[inits[0]]).groups()
 
@@ -142,7 +152,7 @@ def patch_write_open(path):
     loads = [i for i in range(start, end) if field.match(lines[i])]
     if len(loads) != 1:
         sys.exit(f"{path}: expected one mDataBlockFile load into {path_reg} in "
-                 f"getBlockOutputChannelIgnoringFrp, found {len(loads)}")
+                 f"block-output helper, found {len(loads)}")
     lines[loads[0]] = (
         "    # OneOS: the FRP partition is One UI's; the guest opens /dev/null instead.\n"
         f'    const-string {path_reg}, "/dev/null"')
@@ -158,7 +168,7 @@ def patch_write_open(path):
         "",
     ]
     open(path, "w").write("\n".join(lines))
-    print(f"{os.path.relpath(path)}: getBlockOutputChannelIgnoringFrp writes to /dev/null "
+    print(f"{os.path.relpath(path)}: block-output helper writes to /dev/null "
           f"(path reg {path_reg})", file=sys.stderr)
 
 
@@ -241,50 +251,58 @@ def patch_wipe(path):
           file=sys.stderr)
 
 
-def check_native_wipe_only_from_wipe(root):
+def check_native_wipe_only_from_wipe(pdb_dir):
     """Fail closed if nativeWipe can be reached other than through wipe()."""
     nest = re.compile(r"^\s*invoke-\w+(?:/range)? \{[^}]*\}, "
                       r"L[\w/$]+;->-\$\$Nest\$mnativeWipe\(")
     direct = re.compile(r"^\s*invoke-\w+(?:/range)? \{[^}]*\}, "
                         r"L[\w/$]+;->nativeWipe\(")
-    for dirpath, _, files in os.walk(root):
-        for name in files:
-            if not name.endswith(".smali") or os.sep + os.path.join("com", "android",
-                                                                    "server", "pdb") not in dirpath + os.sep:
-                continue
-            path = os.path.join(dirpath, name)
-            lines = open(path).read().split("\n")
-            # Direct nativeWipe calls must only be the -$$Nest$mnativeWipe bridge.
-            method = None
-            for l in lines:
-                hm = re.match(r"^\.method .*?(\S+)\(", l)
-                if hm:
-                    method = hm.group(1)
-                if direct.match(l) and method != "-$$Nest$mnativeWipe":
-                    sys.exit(f"{path}: nativeWipe called from {method}, not just the bridge")
-            # The bridge itself must only be invoked from wipe() (which we neutralise).
-            method = None
-            for l in lines:
-                hm = re.match(r"^\.method .*?(\S+)\(", l)
-                if hm:
-                    method = hm.group(1)
-                if nest.match(l) and method != "wipe":
-                    sys.exit(f"{path}: -$$Nest$mnativeWipe invoked from {method}, not wipe()")
+    for name in os.listdir(pdb_dir):
+        if not name.startswith("PersistentDataBlockService") or not name.endswith(".smali"):
+            continue
+        path = os.path.join(pdb_dir, name)
+        lines = open(path).read().split("\n")
+        # Direct nativeWipe calls must only be the -$$Nest$mnativeWipe bridge.
+        method = None
+        for l in lines:
+            hm = re.match(r"^\.method .*?(\S+)\(", l)
+            if hm:
+                method = hm.group(1)
+            if direct.match(l) and method != "-$$Nest$mnativeWipe":
+                sys.exit(f"{path}: nativeWipe called from {method}, not just the bridge")
+        # The bridge itself must only be invoked from wipe() (which we neutralise).
+        method = None
+        for l in lines:
+            hm = re.match(r"^\.method .*?(\S+)\(", l)
+            if hm:
+                method = hm.group(1)
+            if nest.match(l) and method != "wipe":
+                sys.exit(f"{path}: -$$Nest$mnativeWipe invoked from {method}, not wipe()")
 
 
 def main(root):
-    svc = [os.path.join(d, SVC) for d, _, fs in os.walk(root) if SVC in fs
-           and os.path.join(d, "").endswith(os.path.join("com", "android", "server", "pdb", ""))]
-    stub = [os.path.join(d, STUB) for d, _, fs in os.walk(root) if STUB in fs
-            and os.path.join(d, "").endswith(os.path.join("com", "android", "server", "pdb", ""))]
+    service_dirs = []
+    for dirpath, _, files in os.walk(root):
+        normalized = os.path.join(dirpath, "")
+        is_current = normalized.endswith(os.path.join("com", "android", "server", "pdb", ""))
+        is_legacy = normalized.endswith(os.path.join("com", "android", "server", ""))
+        if SVC in files and (is_current or is_legacy):
+            service_dirs.append(dirpath)
+    svc = [os.path.join(d, SVC) for d in service_dirs]
+    stub = [os.path.join(d, STUB) for d in service_dirs if STUB in os.listdir(d)]
     if len(svc) != 1:
         sys.exit(f"expected one {SVC}, found {len(svc)}")
     if len(stub) != 1:
         sys.exit(f"expected one {STUB}, found {len(stub)}")
 
-    check_native_wipe_only_from_wipe(root)
+    check_native_wipe_only_from_wipe(os.path.dirname(svc[0]))
     with open(svc[0]) as f:
-        has_helper = any(CHANNEL_HDR.match(l) for l in f.read().split("\n"))
+        service_lines = f.read().split("\n")
+    class_line = next((l for l in service_lines if l.startswith(".class ")), "")
+    if not any(class_line.rstrip().endswith(cls) for cls in (CLS, LEGACY_CLS)):
+        sys.exit(f"{svc[0]}: unexpected persistent-data service descriptor")
+    has_helper = any(header.match(l) for header in (CHANNEL_HDR, LEGACY_CHANNEL_HDR)
+                     for l in service_lines)
     if has_helper:
         patch_write_open(svc[0])
     else:
