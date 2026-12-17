@@ -1,4 +1,7 @@
 # framework overlays built by scripts/make-overlays.sh with the storage, installd, power, sysrq, weaver, biometric, gatekeeper, pdb, apexd, appid15000, nousers, nativeservices, wipesecrets and ksuappid guards, and the secims carve-out (com.sec.imsservice kept in android.uid.system from /system_ext/priv-app/OneOSSecIms only)
 # installd and IOemNetd codes read on the phone at runtime (OneOSInstalldCodes, OneOSOemNetdCodes): One UI 9.0 and 9.5 phones
 # charger power from Samsung's charging_type in BatteryService (OneOSChargePower)
-d5b4d59996fe03868c63b3a4ffd4c686340912be16d45f2d25c61a502b50123f  services_patched.jar
+# guest vold name: gvld (vold_patched, service.incremental_patched.so and services_patched.jar)
+cc664710ac120710a5bfdb638b056d63ef169116340a5c51c8faf597406e8054  services_patched.jar
+83bf4d264c378bbf02a13da0108d256874b5cb2058b1f4efc85d6716f80c9c0f  vold_patched
+c617122bd089194b1c8d27700b3d19178fe0dc69f4d79aa12f5533d89c844a8e  service.incremental_patched.so

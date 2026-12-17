@@ -1010,9 +1010,10 @@ object PackageSets {
      * S24 Ultra One UI 6.1.1 package set. Built from the owner's unpacked
      * S928BXXS4AYB8 system tree and included in ordinary S25-series APK builds.
      * The image-derived binaries stay local to the owner's build machine.
-     * The mismatched camera ABI and unsupported guest-vold image are not
-     * patched or included. Tethering remains the host's; the fold-only RRO is
-     * omitted.
+     * The mismatched camera ABI remains omitted. Its exact Android 14 vold
+     * and incremental-service builds are pinned by scripts/make-overlays.sh
+     * and use the paired guest-vold name guard. Tethering remains the host's;
+     * the fold-only RRO is omitted.
      */
     private val ONEUI61_PAYLOADS = listOf(
         "art", "i18n", "runtime", "sdkext", "extservices", "permission", "cellbroadcast", "appsearch",
@@ -1022,14 +1023,16 @@ object PackageSets {
     val ONEUI61_S24U = PackageSet(
         id = ID_ONEUI61_S24U,
         imageId = Images.ID_ONEUI61_S928B,
-        sourceDir = "out/overlays_oneui61_s24u_r15",
+        sourceDir = "out/overlays_oneui61_s24u_r16",
         files = listOf(
             PackageFile("services_patched.jar", FileRole.GUARD_JAR),
+            PackageFile("vold_patched", FileRole.GUARD_EXECUTABLE),
+            PackageFile("service.incremental_patched.so", FileRole.GUARD_LIBRARY),
             PackageFile("guards.txt", FileRole.GUARDS),
             PackageFile("oneos-apex-requires.txt", FileRole.GUEST_FIX),
         ) + ONEUI61_PAYLOADS,
         omitted = listOf(TETHERING, "OneOSFoldCutout.apk"),
-        approxBytes = 226_965_460L,
+        approxBytes = 229_631_596L,
     )
 
     /**

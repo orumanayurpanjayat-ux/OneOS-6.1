@@ -83,6 +83,19 @@ work, vold_out, inc_out = sys.argv[1:4]
 NAME = (b"\0vold\0", b"\0gvld\0")
 TRY_START = (bytes.fromhex("b3060036"), bytes.fromhex("35000014"))
 BUILDS = [
+    # Samsung One UI 6.1.1 (S928BXXS4AYB8, Galaxy S24 Ultra, Android 14).
+    # Its Android-14 VoldNativeService::start() publishes only the legacy
+    # "vold" service: unlike the Android-16+ images below, this binary has no
+    # VendorVoldNativeService::try_start() or IVold/default publication to
+    # suppress. The sole NUL-delimited registration name is at 0x1900e; its
+    # ADRP/ADD in the publish path resolves to 0x1900f. service.incremental.so
+    # has one NUL-delimited "vold" at 0x5d8df, referenced by its
+    # RealServiceManager::getVoldService lookup. This system image has no
+    # crashrecovery APEX, so no RescueParty binary is part of this build.
+    ("Samsung One UI 6.1.1 S928BXXS4AYB8 (Galaxy S24 Ultra)", {
+        "vold": "ee2d29d3e457d02a1c4f2a07ee4095674cb27467dcdb8e91ca8393d259a9f1d0",
+        "service.incremental.so": "c9bc0b54472e3350d6449a5fb317081b7f5f53e938835ffb533fe8815216398d",
+    }, [("vold", 0x1900e, NAME), ("service.incremental.so", 0x5d8df, NAME)]),
     ("Pixel 17 (yogi)", {
         "vold": "5ecfb2f67a941129a382a150a865d01ad62898d534dafc102ac1fab832b335b7",
         "service.incremental.so": "3add0c259ba1e76378359d556d792136f96ce75197c99ff9d3d7fe850d8e4a92",

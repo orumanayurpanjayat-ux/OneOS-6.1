@@ -289,6 +289,9 @@ class PackageSetsTest {
             // Back to One UI in the guest exactly when the set stages the in-guest app (guest_prepare.sh installs it).
             assertEquals(s.id, PackageSets.GUEST_APP in s.names, s.hasReturnApp)
         }
+        assertTrue(PackageSets.ONEUI61_S24U.names.containsAll(
+            listOf("services_patched.jar", "vold_patched", "service.incremental_patched.so", "guards.txt")
+        ))
         // The ColorOS sets (0.4.8, rebuilt 2026-10-25): both guard jars, the guest vold
         // as gvld (ColorOS 17 CP2A.260605.016) and the in-guest app.
         // 0.4.37: the Find N6 and IN sets with One UI's camera codes too (framework_patched.jar,
