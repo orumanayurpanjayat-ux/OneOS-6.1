@@ -729,8 +729,8 @@ Downloads: each system's own link below (the SourceForge mirror, resumable); all
 
 ## One UI 6.1.1, Galaxy S24 Ultra S928B build
 
-- File: `OneOS_OneUI61_S24Ultra_S928BXXS4AYB8.img.gz` (5.35 GB)
-- SHA-256: `8deb3e1eb22cd9f4a6face3342d411e7aa23e51976ece7736812908fdf898fa9`
+- File: `OneOS_OneUI6.1_S24Ultra_S928BXXS4AYB8.img.gz` (5.17 GB)
+- SHA-256: `afe667b14da819efec79828d8cd1d4b4a7311d4fd360b0ead1facba456608981`
 - File: supplied separately; transfer it to the phone and choose it in OneOS
 - Phones:
   - Galaxy S24 Ultra (SM-S928, SM8650), not tested yet
