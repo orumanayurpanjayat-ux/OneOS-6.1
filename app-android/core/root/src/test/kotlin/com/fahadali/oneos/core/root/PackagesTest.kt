@@ -4,6 +4,7 @@ import com.fahadali.oneos.core.model.Hashes
 import com.fahadali.oneos.core.model.PackageSets
 import com.fahadali.oneos.core.model.ShaList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -30,8 +31,10 @@ class PackagesTest {
         for (s in PackageSets.ALL) {
             val list = File(dir, "${s.id}.sha256").readText()
             val guards = File(dir, "${s.id}.guards.txt")
+            val guardBytes = guards.readBytes()
+            assertFalse("${s.id} guards.txt must be LF-only because its raw bytes are SHA-256 pinned", guardBytes.contains(13.toByte()))
             // The checked-in guards.txt is the set's own file (same hash as in its list).
-            assertEquals(s.id, ShaList.parse(list).entries["guards.txt"], Hashes.sha256(guards.readBytes()))
+            assertEquals(s.id, ShaList.parse(list).entries["guards.txt"], Hashes.sha256(guardBytes))
             assertEquals(s.id, emptyList<String>(), s.checkGuards(guards.readText(), list))
             // The phone's checks read guards.txt with awk ($2 == name); 0.5.62-p18oneui8test2 refused every start
             // because a comment's second word was "services_patched.jar". The scripts skip comments now, and no

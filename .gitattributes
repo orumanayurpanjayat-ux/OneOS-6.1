@@ -6,6 +6,13 @@ switcher/patches/fold8-coloros/systemui.patch whitespace=-blank-at-eol
 # of shell keywords and the guest takeover dies before zygote starts).
 *.sh text eol=lf
 
+# Probe and root command lists embed multiline shell programs. Keep carriage
+# returns out of those programs on Windows checkouts: Android's sh treats CR
+# as part of tokens and can silently invalidate root checks.
+app-android/app/src/main/assets/probe/*.list text eol=lf
+app-android/app/src/full/assets/root/*.list text eol=lf
+app-android/app/src/full/assets/logs/*.list text eol=lf
+
 # Host installd tables carry a line-sensitive SHA-256 trailer; keep these
 # fixtures LF on Windows too so the parser validates the same bytes as CI.
 switcher/patches/host_installd*.txt text eol=lf

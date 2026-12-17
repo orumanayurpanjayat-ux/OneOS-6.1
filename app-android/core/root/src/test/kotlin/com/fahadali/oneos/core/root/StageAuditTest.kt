@@ -382,7 +382,7 @@ class StageAuditTest {
         assertEquals(PackageSets.PIXEL_SULTRA.names.toSet() - setOf("OneOSPixelSystemUI.apk", "OneOSPixelLauncher.apk",
                 "framework_patched_oneui95.jar", "libcamera_client_patched_oneui95.so"),
             shVar("SET_PIXEL").split(' ').toSet())
-        val setFiles = Regex("""^\s+([a-z0-9-]+)\) echo "\${'$'}(SET_[A-Z]+)([^"]*)" ;;$""", RegexOption.MULTILINE)
+        val setFiles = Regex("""^\s+([a-z0-9-]+)\) echo "\${'$'}(SET_[A-Z0-9]+)([^"]*)" ;;$""", RegexOption.MULTILINE)
             .findAll(script).associate { it.groupValues[1] to (shVar(it.groupValues[2]).split(' ') + it.groupValues[3].split(' ').filter { n -> n.isNotEmpty() }) }
         assertEquals(PackageSets.ALL.map { it.id }.toSet(), setFiles.keys)
         for (set in PackageSets.ALL) assertEquals(set.id, set.names.toSet(), setFiles.getValue(set.id).toSet())

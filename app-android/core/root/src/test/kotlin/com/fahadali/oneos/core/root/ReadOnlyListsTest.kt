@@ -24,6 +24,18 @@ class ReadOnlyListsTest {
     }
 
     @Test
+    fun shellCommandListsContainNoCarriageReturns() {
+        for (path in listOf(
+            "probe/commands.list",
+            "root/status.list",
+            "root/installd.list",
+            "logs/collect.list",
+        )) {
+            assertFalse("$path must stay LF-only; CR breaks embedded shell commands", list(path).contains('\r'))
+        }
+    }
+
+    @Test
     fun statusListIsReadOnlyAndHasEveryOutputTheParserReads() {
         val cmds = audited("root/status.list")
         assertEquals(StageStatus.OUTPUTS, cmds.associate { it.id to it.target })
