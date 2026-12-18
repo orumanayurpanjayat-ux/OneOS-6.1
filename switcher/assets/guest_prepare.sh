@@ -567,10 +567,12 @@ if [ "$(getprop ro.build.version.sdk)" = 37 ] &&
             exit 3
         }
     done
-    [ -d "$GUEST_SYSTEM_EXT/lib64" ] || {
-        echo "ERROR: One UI 6.1.1 S24 Ultra system_ext/lib64 is missing; not starting SurfaceFlinger"
-        exit 3
-    }
+    # Not checked here: the image's own system_ext has no lib64 (that is the
+    # whole reason for this fix) and the overlay that puts the Qualcomm
+    # display libraries there is only mounted further down. A check here ran
+    # before that overlay existed, so it always failed ("system_ext/lib64 is
+    # missing; not starting SurfaceFlinger", every S24 Ultra switch, code 3).
+    # The real check is below, right after that overlay is mounted.
     echo "S24 Ultra One UI 6.1.1: exact Android 14 guest on Android 17 host; Qualcomm display dependencies and private vold socket shim enabled; camera off for the mismatched ICameraService API"
 fi
 # 0.5.51 (owner: ColorOS 17 for the S22s too): also another Android 17 image whose set brings the image's own
@@ -2030,7 +2032,7 @@ if { [ -d /system_ext/apex ] && [ -d "$GUEST_SYSTEM_EXT" ]; } || [ $INJ = 1 ] ||
         fi
         [ $SEC_IMS = 1 ] && { SEC_IMS=0; rm -f "$STAGE/data/oneos_sec_ims"; echo "Samsung IMS in the guest: off (that overlay has no secims layer)"; }
         [ $SAMCAM = 1 ] && { SAMCAM=0; echo "Samsung Camera in the guest: off (that overlay has no mount points for it)"; }
-    elif [ ! -d "$GUEST_SYSTEM_EXT/apex" ] || [ $INJ = 1 ] || [ $HWSM = 1 ] || [ $SEC_IMS = 1 ] || [ $SAMCAM = 1 ]; then
+    elif [ ! -d "$GUEST_SYSTEM_EXT/apex" ] || [ $INJ = 1 ] || [ $HWSM = 1 ] || [ $SEC_IMS = 1 ] || [ $SAMCAM = 1 ] || [ "$S24U_ONEUI61" = 1 ]; then
         OV="$STAGE/system_ext_ov"
         mkdir -p "$OV"
         mount | grep -q " $OV " || $BB mount -t tmpfs -o size=1m,mode=755 tmpfs "$OV"
