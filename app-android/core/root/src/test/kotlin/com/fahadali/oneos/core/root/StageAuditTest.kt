@@ -389,7 +389,7 @@ class StageAuditTest {
         val built = Regex("""^\s+([a-z0-9|-]+)\) echo ([a-z0-9-]+) ;;$""", RegexOption.MULTILINE)
             .findAll(function("set_image")).flatMap { m -> m.groupValues[1].split('|').map { it to m.groupValues[2] } }.toMap()
         assertEquals(PackageSets.ALL.associate { it.id to it.imageId }, built)
-        // Modes: what root gives each staged file is the model's (vold_patched executable since 0.3.7).
+        // Modes: what root gives each staged file is the model's (vold_patched executable since 0.3.7; One UI 6.1's guest helper too).
         val exec = Regex("""^\s+(\S+)\) echo 0755 ;;$""", RegexOption.MULTILINE).find(function("file_mode"))!!.groupValues[1].split('|')
         fun mode(n: String) = if (exec.any { glob(it, n) }) "0755" else "0644"
         for (set in PackageSets.ALL) for (f in set.files) assertEquals("${set.id} ${f.name}", f.mode, mode(f.name))

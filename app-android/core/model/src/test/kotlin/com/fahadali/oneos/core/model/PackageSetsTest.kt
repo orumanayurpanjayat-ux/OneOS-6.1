@@ -282,16 +282,20 @@ class PackageSetsTest {
             } else commonPayloads
             assertTrue(s.id, s.names.containsAll(payloads + "guards.txt" + "services_patched.jar"))
             assertEquals(s.id, FileRole.GUARDS, s.file("guards.txt")!!.role)
-            // Executable: surfaceflinger_patched and vold_patched only (root's file_mode, deploy-phone.sh's push).
-            for (f in s.files) assertEquals("${s.id} ${f.name}", if (f.name in setOf("surfaceflinger_patched", "vold_patched")) "0755" else "0644", f.mode)
+            // The One UI 6.1 S24 Ultra set also carries its private-socket vold launcher.
+            for (f in s.files) assertEquals("${s.id} ${f.name}", if (f.name in setOf("surfaceflinger_patched", "vold_patched", "oneos_vold_launcher")) "0755" else "0644", f.mode)
             // The guest vold's two binaries: both or none (oneos_switch.sh and guest_prepare.sh refuse one alone).
             assertEquals(s.id, s.file("vold_patched") != null, s.file("service.incremental_patched.so") != null)
             // Back to One UI in the guest exactly when the set stages the in-guest app (guest_prepare.sh installs it).
             assertEquals(s.id, PackageSets.GUEST_APP in s.names, s.hasReturnApp)
         }
         assertTrue(PackageSets.ONEUI61_S24U.names.containsAll(
-            listOf("services_patched.jar", "vold_patched", "service.incremental_patched.so", "guards.txt")
+            listOf("services_patched.jar", "vold_patched", "service.incremental_patched.so", "guards.txt",
+                "libdisplayconfig.system.qti.so", "vendor_display_config_2.0.so", "oneos_vold_launcher")
         ))
+        assertEquals("out/overlays_oneui61_s24u_r17", PackageSets.ONEUI61_S24U.sourceDir)
+        assertEquals(FileRole.GUEST_HELPER, PackageSets.ONEUI61_S24U.file("oneos_vold_launcher")?.role)
+        assertEquals(FileRole.GUEST_FIX, PackageSets.ONEUI61_S24U.file("libdisplayconfig.system.qti.so")?.role)
         // The ColorOS sets (0.4.8, rebuilt 2026-10-25): both guard jars, the guest vold
         // as gvld (ColorOS 17 CP2A.260605.016) and the in-guest app.
         // 0.4.37: the Find N6 and IN sets with One UI's camera codes too (framework_patched.jar,

@@ -21,6 +21,8 @@ enum class FileRole {
     GUARDS,
     /** The guest surfaceflinger with the QTI composer skip; executable. */
     SURFACEFLINGER,
+    /** S24 Ultra One UI 6.1 guest-only launcher that supplies vold's private frigate control socket. */
+    GUEST_HELPER,
     /** An APEX payload loop-mounted read-only for the guest. */
     APEX_PAYLOAD,
     /** A resource overlay copied into the guest (its /oem/overlay). */
@@ -56,12 +58,13 @@ data class PackageFile(val name: String, val role: FileRole) {
     /**
      * Mode in `$STAGE`: surfaceflinger_patched and vold_patched are executable
      * (as scripts/deploy-phone.sh pushes them; guest_prepare.sh binds them over
-     * the guest's binaries), everything else 0644. Root's `file_mode` agrees.
+     * the guest's binaries); GUEST_HELPER files are also executable. Root's
+     * `file_mode` agrees.
      */
     val mode: String get() = if (role in EXECUTABLE) "0755" else "0644"
 
     companion object {
-        private val EXECUTABLE = setOf(FileRole.SURFACEFLINGER, FileRole.GUARD_EXECUTABLE)
+        private val EXECUTABLE = setOf(FileRole.SURFACEFLINGER, FileRole.GUARD_EXECUTABLE, FileRole.GUEST_HELPER)
 
         /** What guards.txt pins: the guard jars and the guest vold's two binaries. */
         val GUARDED: Set<FileRole> = setOf(FileRole.GUARD_JAR, FileRole.GUARD_EXECUTABLE, FileRole.GUARD_LIBRARY)
@@ -1023,16 +1026,19 @@ object PackageSets {
     val ONEUI61_S24U = PackageSet(
         id = ID_ONEUI61_S24U,
         imageId = Images.ID_ONEUI61_S928B,
-        sourceDir = "out/overlays_oneui61_s24u_r16",
+        sourceDir = "out/overlays_oneui61_s24u_r17",
         files = listOf(
             PackageFile("services_patched.jar", FileRole.GUARD_JAR),
             PackageFile("vold_patched", FileRole.GUARD_EXECUTABLE),
             PackageFile("service.incremental_patched.so", FileRole.GUARD_LIBRARY),
             PackageFile("guards.txt", FileRole.GUARDS),
             PackageFile("oneos-apex-requires.txt", FileRole.GUEST_FIX),
+            PackageFile("libdisplayconfig.system.qti.so", FileRole.GUEST_FIX),
+            PackageFile("vendor_display_config_2.0.so", FileRole.GUEST_FIX),
+            PackageFile("oneos_vold_launcher", FileRole.GUEST_HELPER),
         ) + ONEUI61_PAYLOADS,
         omitted = listOf(TETHERING, "OneOSFoldCutout.apk"),
-        approxBytes = 229_631_596L,
+        approxBytes = 232_200_000L,
     )
 
     /**

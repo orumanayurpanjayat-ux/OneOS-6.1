@@ -98,7 +98,7 @@ val packageSets: Map<String, Pair<File, List<String>>> = linkedMapOf(
     // Tester builds (oneui8test3): One UI 9.5 on One UI 8, the r10 files plus the image's own modules One UI 8 cannot lend (tethering among them).
     "oneui95-a16" to (File(repoRoot, "out/overlays_oneui95_a16_r11") to listOf("tethering_payload.img")),
     // S24 Ultra One UI 6.1.1. Its local firmware overlays are part of the ordinary S25 package.
-    "oneui61-s24u" to (File(repoRoot, "out/overlays_oneui61_s24u_r16") to listOf("tethering_payload.img", "OneOSFoldCutout.apk", "OneOSGuest.apk")),
+    "oneui61-s24u" to (File(repoRoot, "out/overlays_oneui61_s24u_r17") to listOf("tethering_payload.img", "OneOSFoldCutout.apk", "OneOSGuest.apk")),
     // ColorOS 17 on the S22s held on One UI 8 (0.5.51): the X9U IN set for One UI 8. Tethering stays One UI's.
     "x9u-in-1105-a16" to (File(repoRoot, "out/overlays_x9u_in_1105_a16_r20") to listOf("tethering_payload.img", "OneOSWallpapersFoldGrid.apk")),
     // Nothing OS 5 on the S22s held on One UI 8 (0.5.59, pull request #416 by ItsJustJoshDev). Tethering stays One UI's.

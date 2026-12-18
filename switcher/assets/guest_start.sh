@@ -1411,8 +1411,21 @@ if [ -n "$VOLD_RC" ]; then
         }' "$VOLD_RC")
 fi
 [ -z "$VOLD_EXTRA" ] || echo "[Pivoted Root] Guest vold flags from ${VOLD_RC}: $VOLD_EXTRA"
-# shellcheck disable=SC2086
-/system/bin/vold --blkid_context=u:r:blkid:s0 --blkid_untrusted_context=u:r:blkid_untrusted:s0 --fsck_context=u:r:fsck:s0 --fsck_untrusted_context=u:r:fsck_untrusted:s0 $VOLD_EXTRA > /data/vold.log 2>&1 &
+# One UI 6.1.1's vold.rc declares a `frigate` control socket and exits before
+# registering its service when init has not supplied ANDROID_SOCKET_frigate.
+# Do not pass the host's Samsung socket into the guest. This image-specific
+# launcher creates a private listening socket, publishes its descriptor using
+# init's environment convention, then execs the guest's own vold.
+if [ -f /data/oneos_s24u_oneui61 ]; then
+    VOLD_LAUNCHER=/data/oneos_bin/oneos_vold_launcher
+    [ -x "$VOLD_LAUNCHER" ] || { echo "ERROR: S24 Ultra guest vold launcher missing"; exit 3; }
+    echo "[Pivoted Root] Starting One UI 6.1.1 vold with its private frigate socket"
+    # shellcheck disable=SC2086
+    "$VOLD_LAUNCHER" --blkid_context=u:r:blkid:s0 --blkid_untrusted_context=u:r:blkid_untrusted:s0 --fsck_context=u:r:fsck:s0 --fsck_untrusted_context=u:r:fsck_untrusted:s0 $VOLD_EXTRA > /data/vold.log 2>&1 &
+else
+    # shellcheck disable=SC2086
+    /system/bin/vold --blkid_context=u:r:blkid:s0 --blkid_untrusted_context=u:r:blkid_untrusted:s0 --fsck_context=u:r:fsck:s0 --fsck_untrusted_context=u:r:fsck_untrusted:s0 $VOLD_EXTRA > /data/vold.log 2>&1 &
+fi
 VOLD_PID=$!
 echo "[Pivoted Root] Vold PID: $VOLD_PID"
 # Shared folders (held above): once the guest's vold has bound its /data/media

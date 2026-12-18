@@ -561,7 +561,17 @@ if [ "$(getprop ro.build.version.sdk)" = 37 ] &&
    grep -qx 'ro.build.PDA=S928BXXS4AYB8' "$ROOTFS/system/build.prop" 2>/dev/null; then
     S24U_ONEUI61=1
     mkdir -p "$STAGE/data" && : > "$STAGE/data/oneos_s24u_oneui61"
-    echo "S24 Ultra One UI 6.1.1: exact Android 14 guest on Android 17 host; camera off for the mismatched ICameraService API"
+    for n in libdisplayconfig.system.qti.so vendor_display_config_2.0.so oneos_vold_launcher; do
+        [ -f "$STAGE/$n" ] && [ ! -L "$STAGE/$n" ] || {
+            echo "ERROR: One UI 6.1.1 S24 Ultra fix $n is missing; update OneOS before starting this guest"
+            exit 3
+        }
+    done
+    [ -d "$GUEST_SYSTEM_EXT/lib64" ] || {
+        echo "ERROR: One UI 6.1.1 S24 Ultra system_ext/lib64 is missing; not starting SurfaceFlinger"
+        exit 3
+    }
+    echo "S24 Ultra One UI 6.1.1: exact Android 14 guest on Android 17 host; Qualcomm display dependencies and private vold socket shim enabled; camera off for the mismatched ICameraService API"
 fi
 # 0.5.51 (owner: ColorOS 17 for the S22s too): also another Android 17 image whose set brings the image's own
 # Android 17 modules for a One UI 8 phone (x9u-in-1105-a16: uprobestats_payload.img and the rest, the
@@ -2011,9 +2021,13 @@ vndk_fragment() {
 }
 SECIMS_BOUND=0
 VIVO_SE=""
-if { [ -d /system_ext/apex ] && [ -d "$GUEST_SYSTEM_EXT" ]; } || [ $INJ = 1 ] || [ $HWSM = 1 ] || [ $SEC_IMS = 1 ] || [ $SAMCAM = 1 ]; then
+if { [ -d /system_ext/apex ] && [ -d "$GUEST_SYSTEM_EXT" ]; } || [ $INJ = 1 ] || [ $HWSM = 1 ] || [ $SEC_IMS = 1 ] || [ $SAMCAM = 1 ] || [ "$S24U_ONEUI61" = 1 ]; then
     if mount | grep -q " $GUEST_SYSTEM_EXT type overlay"; then
         echo "Overlay on $GUEST_SYSTEM_EXT already there (an earlier prepare), left as it is"
+        if [ "$S24U_ONEUI61" = 1 ]; then
+            echo "ERROR: system_ext overlay predates the S24 Ultra display fix; restart One UI once, then retry"
+            exit 3
+        fi
         [ $SEC_IMS = 1 ] && { SEC_IMS=0; rm -f "$STAGE/data/oneos_sec_ims"; echo "Samsung IMS in the guest: off (that overlay has no secims layer)"; }
         [ $SAMCAM = 1 ] && { SAMCAM=0; echo "Samsung Camera in the guest: off (that overlay has no mount points for it)"; }
     elif [ ! -d "$GUEST_SYSTEM_EXT/apex" ] || [ $INJ = 1 ] || [ $HWSM = 1 ] || [ $SEC_IMS = 1 ] || [ $SAMCAM = 1 ]; then
@@ -2021,6 +2035,24 @@ if { [ -d /system_ext/apex ] && [ -d "$GUEST_SYSTEM_EXT" ]; } || [ $INJ = 1 ] ||
         mkdir -p "$OV"
         mount | grep -q " $OV " || $BB mount -t tmpfs -o size=1m,mode=755 tmpfs "$OV"
         mkdir -p "$OV/up/apex"
+        if [ "$S24U_ONEUI61" = 1 ]; then
+            mkdir -p "$OV/up/lib64" || { echo "ERROR: could not prepare S24 Ultra system_ext library overlay"; exit 3; }
+            cp -f "$STAGE/libdisplayconfig.system.qti.so" "$OV/up/lib64/libdisplayconfig.system.qti.so" &&
+                cp -f "$STAGE/vendor_display_config_2.0.so" "$OV/up/lib64/vendor.display.config@2.0.so" || {
+                    echo "ERROR: could not stage the S24 Ultra Qualcomm display libraries; not starting the guest"
+                    exit 3
+                }
+            if ! chmod 755 "$OV/up" "$OV/up/lib64" ||
+               ! chmod 644 "$OV/up/lib64/libdisplayconfig.system.qti.so" "$OV/up/lib64/vendor.display.config@2.0.so"; then
+                echo "ERROR: could not set permissions on S24 Ultra Qualcomm display libraries"
+                exit 3
+            fi
+            if ! $BB chcon u:object_r:system_lib_file:s0 "$OV/up/lib64" "$OV/up/lib64/libdisplayconfig.system.qti.so" "$OV/up/lib64/vendor.display.config@2.0.so" 2>/dev/null; then
+                echo "ERROR: could not label S24 Ultra Qualcomm display libraries as system libraries"
+                exit 3
+            fi
+            echo "S24 Ultra One UI 6.1.1: guest system_ext/lib64 Qualcomm display libraries staged from the matching AP"
+        fi
         # vivo's package manager never scans /oem (F8U run 13, OriginOS CN: no package
         # cache entry for anything there, so the fold cutout overlay and the OneOS app
         # were missing and the status bar ignored the cover's camera hole). Their
@@ -2164,7 +2196,7 @@ if { [ -d /system_ext/apex ] && [ -d "$GUEST_SYSTEM_EXT" ]; } || [ $INJ = 1 ] ||
                 echo "Signal poll: off (read-only overlay on $GUEST_SYSTEM_EXT refused)"
             fi
         fi
-        if [ $INJ = 0 ] && { [ ! -d "$GUEST_SYSTEM_EXT/apex" ] || [ $HWSM = 1 ] || [ $SEC_IMS = 1 ] || [ $SAMCAM = 1 ] || [ $TAB_CAM_COMPAT = 1 ]; }; then
+        if [ $INJ = 0 ] && { [ ! -d "$GUEST_SYSTEM_EXT/apex" ] || [ $HWSM = 1 ] || [ $SEC_IMS = 1 ] || [ $SAMCAM = 1 ] || [ $TAB_CAM_COMPAT = 1 ] || [ "$S24U_ONEUI61" = 1 ]; }; then
             mkdir -p "$OV/work"
             if $BB mount -t overlay overlay \
                 -o "lowerdir=$GUEST_SYSTEM_EXT,upperdir=$OV/up,workdir=$OV/work" \
@@ -2203,6 +2235,15 @@ if { [ -d /system_ext/apex ] && [ -d "$GUEST_SYSTEM_EXT" ]; } || [ $INJ = 1 ] ||
                 SEC_IMS=0; rm -f "$STAGE/data/oneos_sec_ims"
                 echo "Samsung IMS in the guest: off (overlay on $GUEST_SYSTEM_EXT refused)"
             fi
+        fi
+        if [ "$S24U_ONEUI61" = 1 ]; then
+            if ! mount | grep -q " $GUEST_SYSTEM_EXT type overlay" ||
+               [ ! -f "$GUEST_SYSTEM_EXT/lib64/libdisplayconfig.system.qti.so" ] ||
+               [ ! -f "$GUEST_SYSTEM_EXT/lib64/vendor.display.config@2.0.so" ]; then
+                echo "ERROR: S24 Ultra system_ext overlay did not expose the Qualcomm display libraries; not starting the guest"
+                exit 3
+            fi
+            echo "S24 Ultra One UI 6.1.1: both Qualcomm display libraries are visible in guest system_ext/lib64"
         fi
         # The android12-5.10 kernels (the S22 series, S23 FE, A25, A33, A53 on One UI 8) refuse
         # both overlay forms here (0.4.68 S908B 0e1c3360, S711B be228999 9d30c86d, S908E 15cf8a3f:
@@ -8254,6 +8295,15 @@ if cp -f "$BB" "$STAGE/data/oneos_bin/busybox" && chmod 755 "$STAGE/data/oneos_b
 else
     rm -f "$STAGE/data/oneos_bin/busybox"
     echo "WARNING: could not copy $BB into the guest /data; guest_start.sh keeps the host's path"
+fi
+if [ "$S24U_ONEUI61" = 1 ]; then
+    if cp -f "$STAGE/oneos_vold_launcher" "$STAGE/data/oneos_bin/oneos_vold_launcher" &&
+       chmod 755 "$STAGE/data/oneos_bin/oneos_vold_launcher"; then
+        echo "Guest vold launcher: copied with a private frigate control socket"
+    else
+        echo "ERROR: could not install the guest vold launcher; not starting the guest"
+        exit 3
+    fi
 fi
 mkdir -p "$STAGE/data/user/0" "$STAGE/data/user_de/0"
 # App folders whose security label is another app id's (0.5.51, owner, A36 Nothing OS: Xgram brought over by Bring

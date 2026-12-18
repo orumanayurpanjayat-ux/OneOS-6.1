@@ -1169,7 +1169,8 @@ class StageScriptTest {
         s.prepare()
         val sums = ShaList.parse(File(fr.stage, "files.sha256").readText()).entries
         assertEquals((RootScript.SCRIPTS + s.set.names).toSet(), sums.keys)
-        for (name in listOf("vold_patched", "service.incremental_patched.so", "services_patched.jar")) {
+        for (name in listOf("vold_patched", "service.incremental_patched.so", "services_patched.jar",
+            "libdisplayconfig.system.qti.so", "vendor_display_config_2.0.so", "oneos_vold_launcher")) {
             assertArrayEquals(name, s.files.getValue(name), File(fr.stage, name).readBytes())
         }
     }
