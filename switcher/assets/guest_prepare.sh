@@ -11337,8 +11337,16 @@ fi
 # image (it links the platform's libbase/liblog/libc, none of Samsung's); else the image's, said so.
 NETD_OUI=$(getprop ro.build.version.oneui)
 case "$NETD_OUI" in ''|*[!0-9]*) NETD_OUI=0 ;; esac
-if grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null ||
-   { [ "$NETD_OUI" -ge 90500 ] && [ "${ONEOS_GUEST_HOST_NETD_CLIENT:-1}" = 1 ]; }; then
+HOST_NETD_CLIENT=${ONEOS_GUEST_HOST_NETD_CLIENT:-1}
+# One UI 9.0's host library is newer than this Android 14 guest's libc++ and
+# bootanimation fails to link it (_ZNSt3__122__libcpp_verbose_abortEPKcz).
+# Keep the image's compatible client by default for this exact profile/image;
+# allow an explicit override while its fwmark protocol compatibility is tested.
+if [ "$S24U_ONEUI61" = 1 ] && [ -z "${ONEOS_GUEST_HOST_NETD_CLIENT:-}" ]; then
+    HOST_NETD_CLIENT=0
+fi
+if [ "$HOST_NETD_CLIENT" = 1 ] &&
+   { grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null || [ "$NETD_OUI" -ge 90500 ]; }; then
     for b in lib64 lib; do
         g="$ROOTFS/system/$b/libnetd_client.so"
         [ -f "$g" ] && [ -f "/system/$b/libnetd_client.so" ] || continue
@@ -11354,6 +11362,8 @@ if grep -q '^ro.build.version.oneui=' "$ROOTFS/system/build.prop" 2>/dev/null ||
         $BB mount --bind -o ro "/system/$b/libnetd_client.so" "$g" && \
             echo "Bound One UI's /system/$b/libnetd_client.so over the guest's (One UI $NETD_OUI's netd protocol)"
     done
+elif [ "$S24U_ONEUI61" = 1 ]; then
+    echo "S24 Ultra One UI 6.1.1: kept the image's libnetd_client.so to avoid the host One UI 9 library's missing Android 14 libc++ symbol"
 fi
 # One UI images (0.5.32): Samsung's Message Guard policy, which One UI's KumihoSync service keeps in /data/system
 # and a guest never gets; MessageGuardSync died on it again and again ("/data/system/Kumiho/Kumiho.policy: open

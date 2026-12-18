@@ -1379,6 +1379,12 @@ if [ "$(cat /data/oneos_vold_name 2>/dev/null)" = gvld ]; then
     fi
     echo "[Pivoted Root] One UI's vold: pid $HOST_VOLD, android.system.vold.IVold/default: $(vdef); SELinux $(getenforce 2>/dev/null); the guest's will register gvld"
 fi
+# For gvld, ask One UI's service manager with One UI's own tools too. The
+# guest Android 14 dumpsys returned an empty PID for host names on the Android
+# 17 manager; do not use that guest view to decide whether the guest registered.
+vold_svc_pid() {
+    if [ "$VOLD_NAME" = gvld ]; then host_svc_pid "$1"; else svc_pid "$1"; fi
+}
 echo "[Pivoted Root] Starting guest Vold..."
 # The four SELinux contexts every vold since 3.0 takes, and any further
 # --*_context= flag this image's own vold.rc passes: a build that needs one and
@@ -1444,11 +1450,17 @@ if [ -n "$SHARE_HELD" ]; then
 fi
 n=0
 while [ $n -lt 50 ]; do
-    [ "$(svc_pid $VOLD_NAME)" = "$VOLD_PID" ] && break
+    [ "$(vold_svc_pid "$VOLD_NAME")" = "$VOLD_PID" ] && break
     n=$((n + 1)); sleep 0.2
 done
-if [ "$(svc_pid $VOLD_NAME)" != "$VOLD_PID" ]; then
-    echo "[Pivoted Root] FATAL: servicemanager's $VOLD_NAME is pid '$(dumpsys --pid $VOLD_NAME 2>&1 | head -n 1)', not the guest's $VOLD_PID. Not starting the guest."
+GUEST_VOLD_SERVICE_PID=$(vold_svc_pid "$VOLD_NAME")
+if [ "$GUEST_VOLD_SERVICE_PID" != "$VOLD_PID" ]; then
+    if [ "$VOLD_NAME" = gvld ]; then
+        GUEST_DUMPSYS_PID=$(svc_pid gvld)
+        echo "[Pivoted Root] FATAL: One UI's servicemanager sees gvld as pid '${GUEST_VOLD_SERVICE_PID:-not registered}' (guest dumpsys: '${GUEST_DUMPSYS_PID:-not registered}'), not the guest's $VOLD_PID. Not starting the guest."
+    else
+        echo "[Pivoted Root] FATAL: servicemanager's $VOLD_NAME is pid '${GUEST_VOLD_SERVICE_PID:-not registered}', not the guest's $VOLD_PID. Not starting the guest."
+    fi
     exit 1
 fi
 echo "[Pivoted Root] servicemanager's $VOLD_NAME is the guest's ($VOLD_PID)"
@@ -2573,7 +2585,11 @@ fi
 # The guest vold names, last before the guest framework starts (see above).
 if [ "$VOLD_NAME" = gvld ]; then
     why=$(host_vold_lost)
-    [ "$(svc_pid gvld)" = "$VOLD_PID" ] || why="servicemanager's gvld is pid '$(svc_pid gvld)', not the guest vold's $VOLD_PID"
+    GUEST_VOLD_SERVICE_PID=$(vold_svc_pid gvld)
+    if [ "$GUEST_VOLD_SERVICE_PID" != "$VOLD_PID" ]; then
+        GUEST_DUMPSYS_PID=$(svc_pid gvld)
+        why="One UI's servicemanager sees gvld as pid '${GUEST_VOLD_SERVICE_PID:-not registered}' (guest dumpsys: '${GUEST_DUMPSYS_PID:-not registered}'), not the guest vold's $VOLD_PID"
+    fi
     if [ -n "$why" ]; then
         echo "[Pivoted Root] FATAL: $why. Not starting the guest."
         exit 1
