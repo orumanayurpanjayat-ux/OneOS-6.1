@@ -1320,21 +1320,33 @@ svc_pid() {
     o=$(timeout 5 dumpsys --pid "$1" 2>/dev/null | head -n 1)
     case "$o" in ''|*[!0-9]*) ;; *) echo "$o" ;; esac
 }
+# Query One UI's own servicemanager view with its dumpsys binary. This script
+# runs after pivot_root with the guest's tools; the guest's older dumpsys can
+# fail to decode the host's service-manager response and report a healthy host
+# vold as missing. /proc/1/root remains One UI's root in this mount namespace.
+host_svc_pid() {
+    o=$(timeout 5 "$BB" chroot /proc/1/root /system/bin/dumpsys --pid "$1" 2>/dev/null | head -n 1)
+    case "$o" in ''|*[!0-9]*) ;; *) echo "$o" ;; esac
+}
 # Why One UI's vold no longer has its names, or nothing: "vold" is the pid init
 # started it as, and android.system.vold.IVold/default, when registered, too.
 host_vold_lost() {
-    hv=$(svc_pid vold)
-    if [ -z "$HOST_VOLD" ] || [ "$hv" != "$HOST_VOLD" ]; then
-        echo "servicemanager's vold is pid '$hv', not One UI's vold '$HOST_VOLD' (init.svc_debug_pid.vold)"
-    elif [ "$(getprop init.svc_debug_pid.vold)" != "$HOST_VOLD" ]; then
+    case "$HOST_VOLD" in ''|*[!0-9]*)
+        echo "One UI's vold PID '$HOST_VOLD' is missing or invalid (init.svc_debug_pid.vold)"
+        return
+    esac
+    if [ "$(getprop init.svc_debug_pid.vold)" != "$HOST_VOLD" ]; then
         echo "One UI's vold is pid '$(getprop init.svc_debug_pid.vold)' now, was $HOST_VOLD"
-    elif service check android.system.vold.IVold/default 2>/dev/null | grep -q ': found'; then
-        hv=$(svc_pid android.system.vold.IVold/default)
-        [ "$hv" = "$HOST_VOLD" ] || echo "android.system.vold.IVold/default is pid '$hv', not One UI's vold $HOST_VOLD"
+        return
+    fi
+    legacy=$(host_svc_pid vold)
+    aidl=$(host_svc_pid android.system.vold.IVold/default)
+    if [ "$legacy" != "$HOST_VOLD" ] || [ "$aidl" != "$HOST_VOLD" ]; then
+        echo "One UI vold service names changed: vold pid '${legacy:-not registered}', android.system.vold.IVold/default pid '${aidl:-not registered}', expected $HOST_VOLD"
     fi
 }
 # For the log: android.system.vold.IVold/default's pid, if registered.
-vdef() { hv=$(svc_pid android.system.vold.IVold/default); echo "${hv:-not registered}"; }
+vdef() { hv=$(host_svc_pid android.system.vold.IVold/default); echo "${hv:-not registered}"; }
 VOLD_NAME=vold
 if [ "$(cat /data/oneos_vold_name 2>/dev/null)" = gvld ]; then
     VOLD_NAME=gvld
