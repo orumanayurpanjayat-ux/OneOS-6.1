@@ -1588,6 +1588,21 @@ STAGE="$STAGE" BB="$BB" /system/bin/sh "$STAGE/fold8_coloros.sh" performance-sna
 # it (-1) when power saving was off here, and the return releases it again for
 # One UI's new SSRM to vote afresh. Read now: settings needs the framework.
 HOST_LOW_POWER=$(timeout 3 settings get global low_power 2>/dev/null)
+case "$HOST_LOW_POWER" in 0|1) ;; *) HOST_LOW_POWER=unknown ;; esac
+PSTATE="$STAGE/performance_handover"
+[ ! -L "$PSTATE" ] || refuse "Performance state path is a symlink"
+mkdir -p "$PSTATE" && chmod 700 "$PSTATE" || refuse "Cannot save host CPU limits"
+echo "$HOST_LOW_POWER" > "$PSTATE/power_save" || refuse "Cannot save host power mode"
+# The ColorOS heat cap can run without the GPU handover backend. Save CPU
+# policy ceilings independently so its recovery and the return path do not
+# replace a host battery-saver ceiling with the hardware maximum.
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+    current=$(cat "$p/scaling_max_freq" 2>/dev/null)
+    case "$current" in ''|*[!0-9]*) continue ;; esac
+    policy_file="$PSTATE/${p##*/}.before"
+    [ ! -L "$policy_file" ] || refuse "Performance policy snapshot is a symlink"
+    echo "$current" > "$policy_file" || refuse "Cannot save ${p##*/} CPU ceiling"
+done
 echo "Before the stop: power saving ${HOST_LOW_POWER:-unknown}, cpufreq_max_limit $(cat /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit 2>/dev/null || echo none)"
 echo "=== [4b/6] $(date +%T) Stopping the One UI framework ==="
 echo "Before the stop: CPU max/hw kHz: $(cpu_caps); skin: $(skin_temp)"
@@ -2655,7 +2670,8 @@ if [ -f "$STAGE/OneOSEdmStub.dex" ] && [ ! -L "$STAGE/OneOSEdmStub.dex" ]; then
 fi
 # ColorOS URCC/UAH bridge (OneOSUrccBridge in OneOSEdmStub.dex): declares and serves
 # vendor.oplus.hardware.urcc.IUrcc/default backed by Samsung's ISehHyPer/default HAL
-# so ColorOS launch, parallel animation, swipe and scroll boosts drive Exynos clocks/EMS/LPM.
+# so ColorOS launch and animation requests reach Samsung HyPer. The bridge chooses
+# Adreno-specific CPU/GPU boost levels on Qualcomm; it does not install a second booster.
 # Declared before guest_start.sh launches guest daemons; return_to_oneui.sh restores VINTF.
 # ONEOS_GUEST_URCC_BRIDGE=0 leaves it off (guest_prepare.sh falls back to stubbing the client).
 rm -f "$STAGE/urcc_bridge_vintf"
@@ -6616,8 +6632,10 @@ $BB sh "$STAGE/tmp/ui_activator.sh" </dev/null >/data/local/tmp/ui_activator.log
 # 55.6 C skin at full clock).
 if [ "${ONEOS_HEAT_CAP:-1}" != 1 ]; then
     STAGE="$STAGE" BB="$BB" "$BB" nohup /system/bin/sh "$STAGE/fold8_coloros.sh" performance-worker </dev/null >>"$STAGE/performance_handover.log" 2>&1 &
+elif [ "$GUEST_OPLUS" = 1 ] && [ "${ONEOS_PROFILE:-}" = s-ultra-8650 ]; then
+    STAGE="$STAGE" BB="$BB" ONEOS_PROFILE="$ONEOS_PROFILE" GUEST_OPLUS="$GUEST_OPLUS" "$BB" nohup /system/bin/sh "$STAGE/fold8_coloros.sh" performance-worker-gpu </dev/null >>"$STAGE/performance_handover.log" 2>&1 &
 else
-    echo "$(date +%T) heat cap on: the worker is not started (the heat cap owns the limits)" >> "$STAGE/performance_handover.log"
+    echo "$(date +%T) heat cap on: GPU worker not applicable; CPU limits remain owned by the heat cap" >> "$STAGE/performance_handover.log"
 fi
 
 # Session sampler (run 44: nothing was recorded after the 90 s round; window
@@ -6995,6 +7013,13 @@ fi
 # (only the status then); ONEOS_GUEST_THERMAL_MAP=0 leaves the HAL's.
 rm -f "$STAGE/heat_cap.active" "$STAGE/charge_bridge.active"
 HEAT_CAP=0; [ "${ONEOS_HEAT_CAP:-1}" = 1 ] && HEAT_CAP=1
+HEAT_T1=45; HEAT_T2=47; HEAT_T3=50
+# The S24 Ultra ColorOS run (SM8650, 2026-12-23) stayed at 42.6 C skin with
+# every CPU policy still at its hardware ceiling. Start a light cap sooner on
+# this phone/guest pair; keep the shared 45/47/50 C curve everywhere else.
+if [ "$GUEST_OPLUS" = 1 ] && [ "${ONEOS_PROFILE:-}" = s-ultra-8650 ]; then
+    HEAT_T1=42; HEAT_T2=45; HEAT_T3=48
+fi
 GUEST_THERMAL_MAP=0
 # 0.5.56: Evolution X (evox17-*) too, the same Pixel framework and JobScheduler (EvoX audit, 12-01).
 # 12-21 Hello UI on every One UI 9 phone: Hello UI (helloui17-*, AOSP framework) too.
@@ -7024,7 +7049,7 @@ if [ $HEAT_CAP = 1 ] || [ $GUEST_THERMAL_MAP = 1 ] || [ $CHARGE_BRIDGE = 1 ]; th
     BLCD=/sys/class/power_supply/battery/lcd
     BSIOP=/sys/class/power_supply/battery/siop_level
     if [ $HEAT_CAP = 1 ]; then
-        echo \"# \$(date) OneOS heat cap: from 45, 47, 50 C skin every CPU policy at 80, 65, 50% of its top clock (2 C hysteresis); charging with the screen on, from 39.5, 42 C battery (or 44, 48 C direct charger) 80, 65%\" > \$F
+        echo \"# \$(date) OneOS heat cap: from $HEAT_T1, $HEAT_T2, $HEAT_T3 C skin every CPU policy at 80, 65, 50% of its top clock (2 C hysteresis); charging with the screen on, from 39.5, 42 C battery (or 44, 48 C direct charger) 80, 65%\" > \$F
     else
         echo \"# \$(date) OneOS heat cap off (Cool down when hot): the guest thermal/charging bridge only\" > \$F
     fi
@@ -7045,10 +7070,23 @@ if [ $HEAT_CAP = 1 ] || [ $GUEST_THERMAL_MAP = 1 ] || [ $CHARGE_BRIDGE = 1 ]; th
         for p in /sys/devices/system/cpu/cpufreq/policy*; do
             hw=\$(cat \$p/cpuinfo_max_freq 2>/dev/null)
             case \"\$hw\" in ''|*[!0-9]*) continue ;; esac
-            echo \$hw > \$p/scaling_max_freq 2>/dev/null
+            policy_saved=''
+            policy_file=$STAGE/performance_handover/\${p##*/}.before
+            if [ -f \"\$policy_file\" ] && [ ! -L \"\$policy_file\" ]; then
+                policy_saved=\$(cat \"\$policy_file\" 2>/dev/null)
+                case \"\$policy_saved\" in ''|*[!0-9]*) policy_saved='' ;; esac
+            fi
+            policy_target=\$hw
+            # Keep a saved host ceiling in battery saver or when the host's
+            # power state was unreadable. Unrestricted sessions still clear
+            # stale One UI per-policy caps as before.
+            if [ \"$HOST_LOW_POWER\" != 0 ] && [ -n \"\$policy_saved\" ] && [ \"\$policy_saved\" -lt \"\$hw\" ]; then
+                policy_target=\$policy_saved
+            fi
+            echo \$policy_target > \$p/scaling_max_freq 2>/dev/null
             c=\"\$c \${p##*/}=\$(cat \$p/scaling_max_freq 2>/dev/null)/\$hw\"
         done
-        echo \"\$(date +%T) \$1: full clock:\$c\" >> \$F
+        echo \"\$(date +%T) \$1: restored CPU ceilings:\$c\" >> \$F
     }
     lvl=0; chl=0; chbl=0; slvl=0; llcd=-1; first=1; sfirst=1; tl=-1; lp=''; htick=0; prev_on=-1; p0_saved=''
     while true; do
@@ -7165,7 +7203,7 @@ if [ $HEAT_CAP = 1 ] || [ $GUEST_THERMAL_MAP = 1 ] || [ $CHARGE_BRIDGE = 1 ]; th
             fi
         fi
         if [ -n \"\$sk\" ] && [ $HEAT_CAP = 1 ]; then
-            new=\$(awk -v s=\"\$sk\" -v l=\$lvl 'BEGIN { t[1] = 45; t[2] = 47; t[3] = 50; while (l < 3 && s >= t[l + 1]) l++; while (l > 0 && s < t[l] - 2) l--; print l }')
+            new=\$(awk -v s=\"\$sk\" -v l=\$lvl -v t1=$HEAT_T1 -v t2=$HEAT_T2 -v t3=$HEAT_T3 'BEGIN { t[1] = t1; t[2] = t2; t[3] = t3; while (l < 3 && s >= t[l + 1]) l++; while (l > 0 && s < t[l] - 2) l--; print l }')
             # 0.5.31 + all-charger extension + 0.5.57/0.5.59 warm/dex2oat gate: charging with the screen on.
             # One UI's SSRM holds peak boost clocks back while charging so CPU draw never exceeds PDIC/AFC/PPS
             # input current; apply both direct-charger temperature (44/48 C, 2 C hysteresis) and battery
@@ -7224,7 +7262,22 @@ if [ $HEAT_CAP = 1 ] || [ $GUEST_THERMAL_MAP = 1 ] || [ $CHARGE_BRIDGE = 1 ]; th
                 for p in /sys/devices/system/cpu/cpufreq/policy*; do
                     hw=\$(cat \$p/cpuinfo_max_freq 2>/dev/null)
                     case \"\$hw\" in ''|*[!0-9]*) continue ;; esac
-                    echo \$((hw / 100 * pct)) > \$p/scaling_max_freq 2>/dev/null
+                    target=\$((hw / 100 * pct))
+                    policy_file=$STAGE/performance_handover/\${p##*/}.before
+                    if [ \"$HOST_LOW_POWER\" != 0 ]; then
+                        policy_saved=''
+                        if [ -f \"\$policy_file\" ] && [ ! -L \"\$policy_file\" ]; then
+                            policy_saved=\$(cat \"\$policy_file\" 2>/dev/null)
+                            case \"\$policy_saved\" in ''|*[!0-9]*) policy_saved='' ;; esac
+                        fi
+                        if [ -n \"\$policy_saved\" ]; then
+                            [ \"\$target\" -le \"\$policy_saved\" ] || target=\$policy_saved
+                        else
+                            current=\$(cat \$p/scaling_max_freq 2>/dev/null)
+                            case \"\$current\" in ''|*[!0-9]*) ;; *) [ \"\$target\" -le \"\$current\" ] || target=\$current ;; esac
+                        fi
+                    fi
+                    echo \$target > \$p/scaling_max_freq 2>/dev/null
                     c=\"\$c \${p##*/}=\$(cat \$p/scaling_max_freq 2>/dev/null)/\$hw\"
                 done
                 echo \"\$(date +%T) skin \$sk C, level \$lvl to \$new: \$pct%:\$c\" >> \$F
@@ -7235,7 +7288,7 @@ if [ $HEAT_CAP = 1 ] || [ $GUEST_THERMAL_MAP = 1 ] || [ $CHARGE_BRIDGE = 1 ]; th
         sleep 10
     done
 " </dev/null >/dev/null 2>&1 &
-    [ $HEAT_CAP = 1 ] && echo "Heat cap: on (from 45 C skin; every 10 s to $STAGE/heat_cap.log)"
+    [ $HEAT_CAP = 1 ] && echo "Heat cap: on (from $HEAT_T1, $HEAT_T2, $HEAT_T3 C skin; every 10 s to $STAGE/heat_cap.log)"
     [ $HEAT_CAP = 1 ] || echo "Heat cap: off (ONEOS_HEAT_CAP=0, Cool down when hot off in Advanced)"
     [ $GUEST_THERMAL_MAP = 1 ] && echo "Guest thermal status: from the skin temperature, the HAL status from 56 C ($STAGE/heat_cap.log)"
 else

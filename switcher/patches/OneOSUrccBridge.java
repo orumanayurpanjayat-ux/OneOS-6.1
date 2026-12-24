@@ -115,8 +115,13 @@ public final class OneOSUrccBridge {
     // ColorOS's blurred keyguard/launch frames took 15-17 ms of GPU time (SystemUI gfxinfo 12-07), twice the
     // 8.3 ms a 120 Hz frame has. Qualcomm hosts ask for the upper steps instead, only while a boost lasts.
     private static final boolean ADRENO = new File("/sys/class/kgsl/kgsl-3d0").exists();
-    private static final int TEMP_CPU_CUTOFF_DECIC = 395;   // Drop sustained CPU min-freq boost >= 39.5 C battery
-    private static final int TEMP_PAUSE_CUTOFF_DECIC = 430; // Pause all HyPer boosts >= 43.0 C battery
+    private static final int TEMP_CPU_CUTOFF_DECIC = 395;   // Drop sustained CPU min-freq boost >= 39.5 C effective temp
+    private static final int TEMP_PAUSE_CUTOFF_DECIC = 430; // Pause all HyPer boosts >= 43.0 C effective temp
+    private static final int TEMP_ANIM_THROTTLE_DECIC = 385; // Reduce animation GPU headroom >= 38.5 C effective temp
+    // ColorOS's S24 Ultra session report shows the Samsung HAL skin thresholds at 42/45/47 C.
+    private static final int SKIN_ANIM_THROTTLE_DECIC = 420;
+    private static final int SKIN_CPU_CUTOFF_DECIC = 450;
+    private static final int SKIN_PAUSE_CUTOFF_DECIC = 470;
     private static final int TEMP_SCREENREC_CPU_CUTOFF_DECIC = 405; // Keep light CPU floor during recording < 40.5 C
     private static final int DISPLAY_TYPE_VIRTUAL = 5;
     private static final String LHBM_SYSFS_PATH = "/sys/class/lcd/panel/local_hbm";
@@ -175,6 +180,10 @@ public final class OneOSUrccBridge {
     private boolean cachedBacklightOn = true;
     private long lastTempReadMs = 0L;
     private int cachedTempDeciC = 300;
+    private int cachedThermalBattTempDeciC = 300;
+    private int cachedSkinTempDeciC = -1;
+    private boolean skinThermalZonesProbed = false;
+    private File[] skinTempFiles;
     private int acquireErrCount = 0;
     private FileObserver lhbmObserver;
     private volatile boolean lhbmCheckPending = false;
@@ -1442,7 +1451,10 @@ public final class OneOSUrccBridge {
                 active = activeHandles.size();
             }
             log("stats: boosted=" + curBoosted + " released=" + rel + " skipped=" + skip
-                    + " activeHandles=" + active + " battTemp=" + temp);
+                    + " activeHandles=" + active
+                    + " battTempDeciC=" + cachedThermalBattTempDeciC
+                    + " skinTempDeciC=" + (cachedSkinTempDeciC < 0 ? "unknown" : Integer.toString(cachedSkinTempDeciC))
+                    + " effectiveTempDeciC=" + temp);
         }
     }
 
@@ -1948,10 +1960,64 @@ public final class OneOSUrccBridge {
     private int readBatteryTempDeciC(long now) {
         if (now - lastTempReadMs < 5000L) return cachedTempDeciC;
         lastTempReadMs = now;
-        int t = readIntFile(new File("/sys/class/power_supply/battery/temp"), 300);
-        if (t < -200 || t > 900) t = 300;
-        cachedTempDeciC = t;
-        return t;
+        int battery = readIntFile(new File("/sys/class/power_supply/battery/temp"), 300);
+        if (battery < -200 || battery > 900) battery = 300;
+        probeSkinThermalZonesOnce();
+        int skin = readMaxSkinTempDeciC();
+        cachedThermalBattTempDeciC = battery;
+        cachedSkinTempDeciC = skin;
+        int effective = battery;
+        if (skin >= SKIN_PAUSE_CUTOFF_DECIC) {
+            effective = Math.max(effective, TEMP_PAUSE_CUTOFF_DECIC);
+        } else if (skin >= SKIN_CPU_CUTOFF_DECIC) {
+            effective = Math.max(effective, TEMP_CPU_CUTOFF_DECIC);
+        } else if (skin >= SKIN_ANIM_THROTTLE_DECIC) {
+            effective = Math.max(effective, TEMP_ANIM_THROTTLE_DECIC);
+        }
+        cachedTempDeciC = effective;
+        return effective;
+    }
+
+    private void probeSkinThermalZonesOnce() {
+        if (skinThermalZonesProbed) return;
+        skinThermalZonesProbed = true;
+        File dir = new File("/sys/class/thermal");
+        File[] entries = dir.listFiles();
+        if (entries == null) {
+            log("HyPer thermal: skin sysfs sensor list unavailable; battery-only boost gates remain active");
+            return;
+        }
+        File[] found = new File[Math.min(entries.length, 8)];
+        int count = 0;
+        for (File zone : entries) {
+            if (!zone.getName().startsWith("thermal_zone")) continue;
+            File temp = new File(zone, "temp");
+            if (!temp.canRead()) continue;
+            String type = readStringFile(new File(zone, "type"), "").trim().toLowerCase(java.util.Locale.ROOT);
+            if (type.contains("skin")) found[count++] = temp;
+            if (count == found.length) break;
+        }
+        if (count > 0) {
+            skinTempFiles = new File[count];
+            System.arraycopy(found, 0, skinTempFiles, 0, count);
+        }
+        log("HyPer thermal: skin sysfs sensors=" + count + (count == 0
+                ? " (battery-only boost gates remain active)" : " (42/45/47 C skin steps enabled)"));
+    }
+
+    private int readMaxSkinTempDeciC() {
+        if (skinTempFiles == null) return -1;
+        int max = -1;
+        for (File file : skinTempFiles) {
+            int raw = readIntFile(file, -1);
+            int deciC;
+            if (raw <= 0 || raw > 120000) continue;
+            if (raw >= 1000) deciC = raw / 100;
+            else if (raw >= 100) deciC = raw;
+            else deciC = raw * 10;
+            if (deciC > max) max = deciC;
+        }
+        return max;
     }
 
     private static int readIntFile(File f, int defVal) {

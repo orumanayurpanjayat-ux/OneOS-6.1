@@ -4230,11 +4230,28 @@ if [ "$ONEOS_GUEST_ODREFRESH" = 1 ] && [ "$ONEOS_GUEST_JIT_ZYGOTE" != 1 ] && [ -
     PM=/apex/com.android.art/bin/profman
     BPI=/system/etc/boot-image.prof
     if [ "$ONEOS_GUEST_BOOT_PROFILE" = 1 ] && [ -f "$BPI" ] && [ -x "$PM" ]; then
-        BCPJ=$(printf '%s' "${BOOTCLASSPATH:-}" | tr ':' ' ')
+        # Preserve class-path order while removing repeated paths from the
+        # profman invocation only. ColorOS may also expose two different files
+        # named framework-nfc.jar (system and NFC APEX); profman keys boot
+        # profile entries by dex basename, so its APK/dex-location pair must
+        # use only the first matching basename. The real BOOTCLASSPATH remains
+        # untouched for zygote and ART.
+        BCPJ=$(printf '%s' "${BOOTCLASSPATH:-}" | awk -F: '{ sep=""; for (i=1; i<=NF; i++) if ($i != "" && !seen[$i]++) { printf "%s%s", sep, $i; sep=" " } }')
         # The boot class path jars OneOS binds over the image's.
         BOUND=$(for j in $BCPJ; do awk -v j="$j" '$5 == j { print j; exit }' /proc/self/mountinfo; done)
         PA=""
-        for j in $BCPJ; do [ -f "$j" ] && PA="$PA --apk=$j --dex-location=$j"; done
+        PA_SEEN_BASES=" "
+        BCPJ_PROFILE_DUP=0
+        for j in $BCPJ; do
+            [ -f "$j" ] || continue
+            jb=${j##*/}
+            case "$PA_SEEN_BASES" in
+                *" $jb "*) BCPJ_PROFILE_DUP=$((BCPJ_PROFILE_DUP + 1)); continue ;;
+            esac
+            PA_SEEN_BASES="$PA_SEEN_BASES$jb "
+            PA="$PA --apk=$j --dex-location=$j"
+        done
+        [ "$BCPJ_PROFILE_DUP" -eq 0 ] || echo "[Pivoted Root] boot profile: skipped $BCPJ_PROFILE_DUP duplicate jar basenames for profman (first class-path entry retained)"
         if [ -n "$BOUND" ]; then
             rm -f /data/oneos_boot-image.txt
             # The image's own jars and profile, in a mount namespace of its own (gone with it).

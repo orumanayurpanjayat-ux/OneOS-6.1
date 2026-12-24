@@ -338,6 +338,11 @@ case "$gpid" in ""|*[!0-9]*) ;; *)
 esac
 if [ -f $S/heat_cap.active ]; then
     hc=""
+    PSTATE="$S/performance_handover"
+    host_power_save=
+    if [ -f "$PSTATE/power_save" ] && [ ! -L "$PSTATE/power_save" ]; then
+        host_power_save=$(cat "$PSTATE/power_save" 2>/dev/null)
+    fi
     # Samsung's CPU ceiling vote, if the heat cap released it (power saving was
     # off): -1 again, for One UI's new SSRM to vote afresh. Restoring One UI's
     # last vote kept the phone at 2.2 of 3.5 GHz after the return until power
@@ -357,11 +362,27 @@ if [ -f $S/heat_cap.active ]; then
     for p in /sys/devices/system/cpu/cpufreq/policy*; do
         hw=$(cat "$p/cpuinfo_max_freq" 2>/dev/null)
         case "$hw" in ''|*[!0-9]*) continue ;; esac
-        echo "$hw" > "$p/scaling_max_freq" 2>/dev/null
+        target=$hw
+        if [ "$host_power_save" != 0 ]; then
+            policy_file="$PSTATE/${p##*/}.before"
+            policy_before=
+            if [ -f "$policy_file" ] && [ ! -L "$policy_file" ]; then
+                policy_before=$(cat "$policy_file" 2>/dev/null)
+                case "$policy_before" in ''|*[!0-9]*) policy_before= ;; esac
+            fi
+            if [ -n "$policy_before" ]; then
+                [ "$policy_before" -le "$hw" ] && target=$policy_before
+            else
+                # With battery saver on or an unknown saved state, avoid
+                # raising a policy whose original ceiling was not captured.
+                continue
+            fi
+        fi
+        echo "$target" > "$p/scaling_max_freq" 2>/dev/null
         hc="$hc ${p##*/}=$(cat "$p/scaling_max_freq" 2>/dev/null)/$hw"
     done
     rm -f $S/heat_cap.active
-    echo "Heat cap: stopped, CPU policies at full clock:$hc"
+    echo "Heat cap: stopped, restored host CPU ceilings:$hc"
 fi
 if [ -f "$S/policy0_scaling_min_freq.before" ] && [ ! -L "$S/policy0_scaling_min_freq.before" ]; then
     p0_min_orig=$(cat "$S/policy0_scaling_min_freq.before" 2>/dev/null)

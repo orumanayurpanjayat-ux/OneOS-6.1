@@ -38,10 +38,33 @@ gpu_freqs() {
     fi
 }
 gpu_max() { gpu_freqs | awk '{for(i=1;i<=NF;i++)if($i>m)m=$i}END{print m+0}'; }
+gpu_temp_milli() {
+    max=
+    for zone in /sys/class/thermal/thermal_zone*; do
+        [ -r "$zone/type" ] && [ -r "$zone/temp" ] || continue
+        type=$(tr '[:upper:]' '[:lower:]' < "$zone/type" 2>/dev/null)
+        case "$type" in *gpu*|*gpuss*|*g3d*) ;; *) continue ;; esac
+        raw=$(cat "$zone/temp" 2>/dev/null)
+        case "$raw" in ''|*[!0-9.]*) continue ;; esac
+        milli=$(awk -v t="$raw" 'BEGIN { if (t <= 0 || t > 120000) exit; if (t < 100) t *= 1000; else if (t < 1000) t *= 100; if (t <= 120000) printf "%.0f\n", t }')
+        case "$milli" in ''|*[!0-9]*) continue ;; esac
+        [ -n "$max" ] && [ "$milli" -le "$max" ] || max=$milli
+    done
+    if [ -n "$max" ]; then
+        echo "$max"
+        return 0
+    fi
+    # Samsung kernels can expose the same GPU thermal signal outside the
+    # thermal-zone class. Use it only as a fallback after checking typed zones.
+    raw=$(cat /sys/kernel/gpu/gpu_tmu 2>/dev/null)
+    case "$raw" in ''|*[!0-9.]*) return 1 ;; esac
+    awk -v t="$raw" 'BEGIN { if (t <= 0 || t > 120000) exit; if (t < 100) t *= 1000; else if (t < 1000) t *= 100; if (t <= 120000) printf "%.0f\n", t }'
+}
 perf_supported() {
-    for node in /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit /sys/kernel/gpu/gpu_max_clock /sys/kernel/gpu/gpu_tmu; do
+    for node in /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit /sys/kernel/gpu/gpu_max_clock; do
         [ -r "$node" ] || return 1
     done
+    [ -n "$(gpu_temp_milli)" ] || return 1
     [ "$(gpu_max)" -gt 0 ] || return 1
     [ -w /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit ] && [ -w /sys/kernel/gpu/gpu_max_clock ] || return 1
     count=0
@@ -156,15 +179,16 @@ perf_worker() {
         gp=$(perf_guest) || return 0
         skin=$(timeout 3 "$BB" nsenter -t "$gp" -m -r -- /system/bin/sh /data/oneos_genv.sh /system/bin/dumpsys thermalservice 2>/dev/null |
           sed -n '/^Current temperatures from HAL:/,/^Current cooling devices/p' | sed -n 's/.*mValue=\([0-9.]*\), mType=3,.*/\1/p' | awk 'NF {if(!seen || $1>max) max=$1; seen=1} END {if(seen) print max}')
-        gpu_t=$(awk '{ gsub(/^[ \t]+|[ \t]+$/, "", $0); if ($0 ~ /^[0-9]+(\.[0-9]+)?$/) { v = $0 + 0; if (v < 1000) v *= 1000; printf "%.0f\n", v; exit } }' /sys/kernel/gpu/gpu_tmu 2>/dev/null)
-        case "$gpu_t" in ''|*[!0-9]*) skin='';; esac
-        if [ -z "$skin" ]; then
+        gpu_t=$(gpu_temp_milli)
+        case "$skin" in ''|*[!0-9.]*) skin='';; esac
+        case "$gpu_t" in ''|*[!0-9]*) gpu_t='';; esac
+        if [ -z "$skin" ] && [ -z "$gpu_t" ]; then
             # No new headroom without a valid temperature reading. Once active,
             # a telemetry loss selects conservative caps, not full frequency.
             [ "$released" = 1 ] || { sleep 2; continue; }
             new=3
         else
-            new=$(awk -v s="$skin" -v g="$gpu_t" -v l="$level" 'BEGIN {t[1]=45;t[2]=47;t[3]=50;u[1]=70000;u[2]=75000;u[3]=80000;if(l<0)l=0;while(l<3&&(s>=t[l+1]||g>=u[l+1]))l++;while(l>0&&s<t[l]-2&&g<u[l]-5000)l--;print l}')
+            new=$(awk -v s="$skin" -v g="$gpu_t" -v l="$level" 'BEGIN {t[1]=45;t[2]=47;t[3]=50;u[1]=70000;u[2]=75000;u[3]=80000;hs=(s!="");hg=(g!="");s+=0;g+=0;if(l<0)l=0;while(l<3&&((hs&&s>=t[l+1])||(hg&&g>=u[l+1])))l++;while(l>0&&(!hs||s<t[l]-2)&&(!hg||g<u[l]-5000))l--;print l}')
         fi
         if [ "$released" = 0 ]; then
             [ -n "$skin" ] && awk -v s="$skin" -v g="$gpu_t" 'BEGIN{exit !(s<38&&g<65000)}' || { sleep 2; continue; }
@@ -188,14 +212,89 @@ perf_worker() {
                 perf_write "$p/scaling_max_freq" "${p##*/}" "$target"
             done
             ceiling=$(cat "$PSTATE/gpu.before"); if [ "$mode" = live ] || [ "$(cat "$PSTATE/power_save")" = 0 ]; then ceiling=$gpu_top; fi
-            target=$(gpu_freqs | awk -v max="$((gpu_top * pct / 100))" -v ceiling="$ceiling" '{for(i=1;i<=NF;i++){v=$i;if(v<=max&&v<=ceiling&&v>m)m=v}}END{print m}')
-            # No table step under this level's cap: the lowest one, never an empty write.
-            case "$target" in ''|0) target=$(gpu_freqs | awk '{for(i=1;i<=NF;i++)if(!m||$i<m)m=$i}END{print m}');; esac
-            perf_write /sys/kernel/gpu/gpu_max_clock gpu "$target"
+            if [ "$new" = 0 ]; then
+                # The driver's saved ceiling can exceed its currently advertised
+                # OPP table. Do not replace that request with the table maximum
+                # while cool; restore only a cap this worker previously owned.
+                [ -f "$PSTATE/gpu.last" ] && perf_write /sys/kernel/gpu/gpu_max_clock gpu "$ceiling"
+            else
+                if [ ! -f "$PSTATE/gpu.last" ] && [ ! -f "$PSTATE/gpu.external" ]; then
+                    current=$(cat /sys/kernel/gpu/gpu_max_clock 2>/dev/null)
+                    if [ "$current" != "$(cat "$PSTATE/gpu.before" 2>/dev/null)" ]; then
+                        touch "$PSTATE/gpu.external"
+                        perf_log "yielding GPU before first cap: saved ceiling=$(cat "$PSTATE/gpu.before" 2>/dev/null), current request=${current:-unknown}"
+                    fi
+                fi
+                target=$(gpu_freqs | awk -v max="$((gpu_top * pct / 100))" -v ceiling="$ceiling" '{for(i=1;i<=NF;i++){v=$i;if(v<=max&&v<=ceiling&&v>m)m=v}}END{print m}')
+                # Never fall back to an OPP above the saved host ceiling.
+                if [ -n "$target" ] && [ "$target" -gt 0 ]; then
+                    perf_write /sys/kernel/gpu/gpu_max_clock gpu "$target"
+                else
+                    perf_log "thermal level $new has no GPU OPP at or below saved ceiling $ceiling; preserving current request"
+                fi
+            fi
             perf_log "thermal level $level->$new skin=${skin:-unknown} gpu=$gpu_t"
             level=$new
         fi
         sleep 2
+    done
+}
+perf_gpu_worker() {
+    perf_supported || { perf_log 'GPU-only worker skipped: performance controls unavailable'; return 0; }
+    perf_valid || { perf_log 'GPU-only worker skipped: performance snapshot unavailable'; return 0; }
+    [ "${ONEOS_PROFILE:-}" = s-ultra-8650 ] && [ "${GUEST_OPLUS:-0}" = 1 ] || {
+        perf_log 'GPU-only worker refused: not the S24 Ultra ColorOS profile'; return 1;
+    }
+    mkdir "$PSTATE/worker.lock" 2>/dev/null || fail 'performance worker already running'
+    echo $$ > "$PSTATE/pid"
+    echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null || true
+    trap 'perf_restore; rmdir "$PSTATE/worker.lock" 2>/dev/null || true' EXIT
+    trap 'exit 0' TERM INT
+    gpu_top=$(gpu_max)
+    case "$gpu_top" in ''|0|*[!0-9]*) return 1;; esac
+    ceiling=$(cat "$PSTATE/gpu.before" 2>/dev/null)
+    case "$ceiling" in ''|*[!0-9]*) perf_log 'GPU-only worker stopped: invalid saved GPU ceiling'; return 1;; esac
+    level=0; ticks=0
+    perf_log "GPU-only thermal worker started; saved GPU ceiling=$ceiling, available maximum=$gpu_top"
+    while [ ! -f "$PSTATE/stop" ] && [ ! -f "$STAGE/data/oneos_rec_stop" ]; do
+        gpu_t=$(gpu_temp_milli)
+        case "$gpu_t" in ''|*[!0-9]*)
+            if [ -f "$PSTATE/gpu.last" ] && [ "$level" != 3 ]; then
+                target=$(gpu_freqs | awk -v max="$((gpu_top * 50 / 100))" -v ceiling="$ceiling" '{for(i=1;i<=NF;i++)if($i<=max&&$i<=ceiling&&$i>m)m=$i}END{print m}')
+                if [ -n "$target" ] && [ "$target" -gt 0 ]; then
+                    perf_write /sys/kernel/gpu/gpu_max_clock gpu "$target"
+                fi
+                perf_log 'GPU temperature unavailable after a cap; retaining conservative GPU limit'
+                level=3
+            fi
+            sleep 5; continue;;
+        esac
+        new=$(awk -v g="$gpu_t" -v l="$level" 'BEGIN {u[1]=70000;u[2]=75000;u[3]=80000;if(l<0)l=0;while(l<3&&g>=u[l+1])l++;while(l>0&&g<u[l]-5000)l--;print l}')
+        if [ "$new" != "$level" ]; then
+            if [ "$new" = 0 ]; then
+                [ -f "$PSTATE/gpu.last" ] && perf_write /sys/kernel/gpu/gpu_max_clock gpu "$ceiling"
+            else
+                if [ ! -f "$PSTATE/gpu.last" ] && [ ! -f "$PSTATE/gpu.external" ]; then
+                    current=$(cat /sys/kernel/gpu/gpu_max_clock 2>/dev/null)
+                    if [ "$current" != "$ceiling" ]; then
+                        touch "$PSTATE/gpu.external"
+                        perf_log "yielding GPU before first cap: saved ceiling=$ceiling, current request=${current:-unknown}"
+                    fi
+                fi
+                case "$new" in 1) pct=80;; 2) pct=65;; *) pct=50;; esac
+                target=$(gpu_freqs | awk -v max="$((gpu_top * pct / 100))" -v ceiling="$ceiling" '{for(i=1;i<=NF;i++)if($i<=max&&$i<=ceiling&&$i>m)m=$i}END{print m}')
+                if [ -n "$target" ] && [ "$target" -gt 0 ]; then
+                    perf_write /sys/kernel/gpu/gpu_max_clock gpu "$target"
+                else
+                    perf_log "GPU thermal level $new has no OPP at or below saved ceiling $ceiling; preserving current request"
+                fi
+            fi
+            perf_log "GPU thermal level $level->$new gpu=$gpu_t"
+            level=$new
+        fi
+        ticks=$((ticks + 1))
+        [ $((ticks % 12)) -ne 0 ] || perf_log "GPU thermal sample gpu=$gpu_t level=$level saved_ceiling=$ceiling"
+        sleep 5
     done
 }
 
@@ -360,6 +459,7 @@ performance-live)
     perf_worker
     ;;
 performance-worker) perf_worker ;;
+performance-worker-gpu) perf_gpu_worker ;;
 performance-restore)
     if perf_valid; then
         touch "$PSTATE/stop"

@@ -140,6 +140,12 @@ case "$1" in
 add)
     echo "guest_props add: start $(date +%T)"
     ROOTFS="$2"
+    S24U_COLOROS=0
+    if [ "${ONEOS_PROFILE:-}" = s-ultra-8650 ] &&
+       [ -e "$ROOTFS/system/framework/oplus-services.jar" ] &&
+       grep -q '"image": "coloros17-' "$STAGE/.oneos_stage" 2>/dev/null; then
+        S24U_COLOROS=1
+    fi
     HOST="$STAGE/host_props.txt"
     NEW="$STAGE/guest_props.new"
     # A session that never returned left its overrides in place: put One UI's
@@ -168,6 +174,25 @@ add)
             print k
         }' > "$HOST"
     echo "guest_props add: host set $(date +%T)"
+    # ColorOS 17's ZygoteProcess reads sys.usap.enable in addition to the
+    # framework property. Set both before guest zygote launch so cold starts
+    # can use USAP; keep the change S24 Ultra ColorOS-only and restore both on
+    # return. Leave the image's pool sizing at its defaults to bound memory use.
+    if [ "$S24U_COLOROS" = 1 ] && [ "${ONEOS_GUEST_USAP_POOL:-1}" = 1 ]; then
+        _usap_changed=""
+        for key in dalvik.vm.usap_pool_enabled sys.usap.enable; do
+            hv=$(getprop "$key")
+            if [ "$hv" != true ]; then
+                if [ -n "$hv" ] && ! grep -qxF "$key" "$ADDED" 2>/dev/null; then
+                    grep -q "^$key=" "$OVR" 2>/dev/null || echo "$key=$hv" >> "$OVR"
+                elif [ -z "$hv" ] && ! grep -qxF "$key" "$ADDED" 2>/dev/null; then
+                    echo "$key" >> "$ADDED"
+                fi
+                "$RP" -n "$key" true 2>/dev/null && _usap_changed="$_usap_changed $key=true"
+            fi
+        done
+        [ -z "$_usap_changed" ] || echo "guest_props: ColorOS USAP enabled for S24 Ultra app starts:$_usap_changed"
+    fi
     # The image's system_ext and product: inside system in MysticGSI's merged
     # images; at the image root in HyperOS's, where system/system_ext and
     # system/product are absolute links (-> /system_ext, /product) that root
@@ -2474,7 +2499,7 @@ ro.miui.backdrop_sampling_enabled=true"
             fi
             "$RP" -n "$key" "$val" 2>/dev/null
         done
-        echo "guest_props: SurfaceFlinger 120Hz durations (10.5/6.0ms late, 14.5/8.0ms early, 13.5/11.0ms earlyGl), hwc.min=0, adpf=false, display_trace=0, and uclamp.min=384 enabled"
+        echo "guest_props: SurfaceFlinger 120Hz durations (10.5/6.0ms late, 14.5/8.0ms early, 13.5/11.0ms earlyGl), hwc.min=0, adpf=false, display_trace=0, uclamp.min=384 enabled"
     fi
     # 0.5.77 OriginOS: its image tunes SurfaceFlinger for a MediaTek flagship. One UI holds the frame durations
     # (13.7/10.5 ms on the A36), so those stay One UI's, but One UI has no debug.sf.hwc.min.duration and the image's
